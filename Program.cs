@@ -59,6 +59,27 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
+app.MapGet("/api/auth/sso-token", async (string? sub, string? name, string? role) =>
+{
+    if (!ssoAuthority.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        && !ssoAuthority.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
+        return Results.NotFound(new { error = "Chỉ hỗ trợ SSO cục bộ." });
+    try
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        var uSub = Uri.EscapeDataString(string.IsNullOrWhiteSpace(sub) ? "kien" : sub.Trim());
+        var uName = Uri.EscapeDataString(string.IsNullOrWhiteSpace(name) ? "Kien" : name.Trim());
+        var uRole = Uri.EscapeDataString(string.IsNullOrWhiteSpace(role) ? "admin" : role.Trim());
+        var tok = (await http.GetStringAsync($"{ssoAuthority.TrimEnd('/')}/token?sub={uSub}&name={uName}&role={uRole}&raw=1")).Trim();
+        if (string.IsNullOrWhiteSpace(tok)) return Results.Problem("SSO trả về token rỗng.");
+        return Results.Ok(new { access_token = tok, token_type = "Bearer", authority = ssoAuthority });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = $"Không kết nối được SSO ({ssoAuthority}): {ex.Message}" }, statusCode: 502);
+    }
+}).AllowAnonymous();
+
 app.Use(async (ctx, next) =>
 {
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
@@ -86,8 +107,8 @@ app.MapPost("/api/orders", async (CreateOrderDto dto, ISalesService svc) =>
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/orders", async (ISalesService svc, string? status, string? dealer) =>
-    Results.Ok(await svc.ListAsync(status, dealer))).RequireAuthorization();
+app.MapGet("/api/orders", async (ISalesService svc, string? status, string? dealer, string? q) =>
+    Results.Ok(await svc.ListAsync(status, dealer, q))).RequireAuthorization();
 
 app.MapGet("/api/orders/{code}", async (string code, ISalesService svc) =>
 {
@@ -120,6 +141,73 @@ app.MapPost("/api/orders/{code}/cancel", async (string code, ISalesService svc) 
 }).RequireAuthorization();
 
 app.MapGet("/api/stats", async (ISalesService svc) => Results.Ok(await svc.StatsAsync())).RequireAuthorization();
+
+// ===== Lead -> Quotation -> Invoice =====
+app.MapGet("/api/leads", async (ISalesService svc, string? status, string? q) =>
+    Results.Ok(await svc.ListLeadsAsync(status, q))).RequireAuthorization();
+
+app.MapPost("/api/leads", async (CreateLeadDto dto, ISalesService svc) =>
+{
+    try { return Results.Ok(await svc.CreateLeadAsync(dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapPost("/api/leads/{code}/convert-quote", async (string code, ConvertLeadDto dto, ISalesService svc) =>
+{
+    try
+    {
+        var r = await svc.ConvertLeadToQuoteAsync(code, dto.ListPrice, dto.Discount);
+        return r is null ? Results.NotFound(new { code, error = "Không tìm thấy khách hàng." }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapGet("/api/quotations", async (ISalesService svc, string? status, string? q) =>
+    Results.Ok(await svc.ListQuotationsAsync(status, q))).RequireAuthorization();
+
+app.MapPost("/api/quotations", async (CreateQuotationDto dto, ISalesService svc) =>
+{
+    try { return Results.Ok(await svc.CreateQuotationAsync(dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapGet("/api/quotations/{quoteNo}", async (string quoteNo, ISalesService svc) =>
+{
+    var r = await svc.DetailQuotationAsync(quoteNo);
+    return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r);
+}).RequireAuthorization();
+
+app.MapPost("/api/quotations/{quoteNo}/send", async (string quoteNo, ISalesService svc) =>
+{
+    try
+    {
+        var r = await svc.SendQuotationAsync(quoteNo);
+        return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapPost("/api/quotations/{quoteNo}/convert-order", async (string quoteNo, ConvertQuoteDto? dto, ISalesService svc) =>
+{
+    try
+    {
+        var r = await svc.ConvertQuotationToOrderAsync(quoteNo, dto);
+        return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapGet("/api/invoices", async (ISalesService svc) => Results.Ok(await svc.ListInvoicesAsync())).RequireAuthorization();
+
+app.MapPost("/api/orders/{code}/invoice", async (string code, IssueInvoiceDto? dto, ISalesService svc) =>
+{
+    try
+    {
+        var r = await svc.IssueInvoiceAsync(code, dto);
+        return r is null ? Results.NotFound(new { code }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
 
 // ===== Lệnh xuất/giao xe (Car Delivery Order - DMS.Sales) =====
 app.MapPost("/api/delivery-orders", async (CreateDeliveryOrderDto dto, IDeliveryOrderService svc) =>
@@ -263,4 +351,5 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 app.Run();
 
 record RegisterOrgDto(string Name);
+record ConvertLeadDto(decimal ListPrice, decimal Discount);
 record ImportOrderRowDto(string? DealNo, string? DealerCode, string? SalesType, string? CustomerName, string? Phone, string? Vin, string? Model, decimal ListPrice, string? DeliveryStatus);

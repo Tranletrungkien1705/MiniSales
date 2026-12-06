@@ -117,3 +117,73 @@ public sealed class DealerOrderItem
     public decimal TotalAmount { get; set; }
     public string? Remark { get; set; }
 }
+
+/// <summary>Trạng thái khách hàng tiềm năng (DMS.Sales Lead).</summary>
+public enum LeadStatus { New = 0, Contacted = 1, Quoted = 2, Converted = 3, Lost = 4 }
+
+/// <summary>Khách hàng tiềm năng mua xe (DMS.Sales).</summary>
+public sealed class SalesLead
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string? Email { get; set; }
+    public string InterestedModel { get; set; } = "";
+    public string DealerCode { get; set; } = "VN001";
+    public string Source { get; set; } = "Showroom"; // Showroom | Website | Hotline | Event
+    public string? SalesConsultant { get; set; }
+    public LeadStatus Status { get; set; } = LeadStatus.New;
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Trạng thái báo giá bán xe.</summary>
+public enum QuotationStatus { Draft = 0, Sent = 1, Accepted = 2, Converted = 3, Expired = 4 }
+
+/// <summary>Báo giá bán xe cho khách hàng (DMS.Sales Quotation).</summary>
+public sealed class Quotation
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string QuoteNo { get; set; } = "";
+    public string? LeadCode { get; set; }
+    public string CustomerName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string? SpecCode { get; set; }
+    public string? ColorCode { get; set; }
+    public string DealerCode { get; set; } = "VN001";
+    public decimal ListPrice { get; set; }
+    public decimal Discount { get; set; }
+    public decimal PromoAmount { get; set; }
+    public decimal TotalPrice { get; set; }
+    public QuotationStatus Status { get; set; } = QuotationStatus.Draft;
+    public DateTime ValidUntil { get; set; } = DateTime.Today.AddDays(15);
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Trạng thái hóa đơn bán xe.</summary>
+public enum InvoiceStatus { Issued = 0, Cancelled = 1 }
+
+/// <summary>Hóa đơn GTGT bán xe (DMS.Sales Invoice).</summary>
+public sealed class SalesInvoice
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string InvoiceNo { get; set; } = "";
+    public long OrderId { get; set; }
+    public string OrderCode { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public string? TaxCode { get; set; }
+    public string? Address { get; set; }
+    public string Model { get; set; } = "";
+    public string? Vin { get; set; }
+    public decimal Subtotal { get; set; }
+    public decimal VatAmount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public InvoiceStatus Status { get; set; } = InvoiceStatus.Issued;
+    public DateTime IssuedAt { get; set; } = DateTime.Now;
+}

@@ -369,7 +369,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             approved2 = await q.CountAsync(x => x.Status == DealerOrderStatus.Approved2),
             rejected = await q.CountAsync(x => x.Status == DealerOrderStatus.Rejected),
             cancelled = await q.CountAsync(x => x.Status == DealerOrderStatus.Cancelled),
-            totalAmount = await q.Where(x => x.Status == DealerOrderStatus.Approved2).SumAsync(x => x.TotalAmount)
+            totalAmount = (await q.Where(x => x.Status == DealerOrderStatus.Approved2).Select(x => x.TotalAmount).ToListAsync()).Sum()
         };
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MiniSales.Models;
+using Serilog;
 
 namespace MiniSales.Data;
 
@@ -9,76 +10,42 @@ public static class Seeder
     {
         await db.Database.EnsureCreatedAsync();
 
-        // Đảm bảo bảng DeliveryOrders tồn tại trong trường hợp database sqlite đã được tạo từ trước
-        try
+        // Đảm bảo các bảng mở rộng tồn tại trên SQLite hoặc Postgres đã tạo từ trước
+        if (db.Database.IsSqlite())
         {
-            await db.Database.ExecuteSqlRawAsync(@"
-                CREATE TABLE IF NOT EXISTS DeliveryOrders (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    OrgId TEXT NOT NULL,
-                    DeliveryOrderNo TEXT NOT NULL,
-                    OrderId INTEGER NOT NULL,
-                    OrderCode TEXT NOT NULL,
-                    DealerCode TEXT NOT NULL,
-                    CustomerName TEXT NOT NULL,
-                    Phone TEXT NOT NULL,
-                    Vin TEXT,
-                    Model TEXT NOT NULL,
-                    RecipientName TEXT NOT NULL,
-                    RecipientPhone TEXT NOT NULL,
-                    DeliveryAddress TEXT NOT NULL,
-                    TransporterName TEXT,
-                    PlateNo TEXT,
-                    DeliveryExpectedDate TEXT,
-                    DeliveredAt TEXT,
-                    Status INTEGER NOT NULL,
-                    Remark TEXT,
-                    HandoverNote TEXT,
-                    CreatedAt TEXT NOT NULL,
-                    ApprovedAt TEXT,
-                    CancelledAt TEXT
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS IX_DeliveryOrders_OrgId_DeliveryOrderNo ON DeliveryOrders(OrgId, DeliveryOrderNo);
-
-                CREATE TABLE IF NOT EXISTS DealerOrders (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    OrgId TEXT NOT NULL,
-                    OrderNo TEXT NOT NULL,
-                    DealerCode TEXT NOT NULL,
-                    DealerName TEXT NOT NULL,
-                    OrderType INTEGER NOT NULL,
-                    OrderMonth TEXT NOT NULL,
-                    SalesPolicyCode TEXT,
-                    Status INTEGER NOT NULL,
-                    TotalQuantity INTEGER NOT NULL,
-                    TotalAmount REAL NOT NULL,
-                    Remark TEXT,
-                    RejectReason TEXT,
-                    CreatedAt TEXT NOT NULL,
-                    Approved1At TEXT,
-                    Approved2At TEXT,
-                    CancelledAt TEXT
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS IX_DealerOrders_OrgId_OrderNo ON DealerOrders(OrgId, OrderNo);
-
-                CREATE TABLE IF NOT EXISTS DealerOrderItems (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    OrderId INTEGER NOT NULL,
-                    Model TEXT NOT NULL,
-                    SpecCode TEXT,
-                    ColorCode TEXT,
-                    RequestedQuantity INTEGER NOT NULL,
-                    ApprovedQuantity INTEGER NOT NULL,
-                    UnitPrice REAL NOT NULL,
-                    TotalAmount REAL NOT NULL,
-                    Remark TEXT,
-                    FOREIGN KEY(OrderId) REFERENCES DealerOrders(Id) ON DELETE CASCADE
-                );
-            ");
+            var sqls = new[]
+            {
+                "CREATE TABLE IF NOT EXISTS DeliveryOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DeliveryOrderNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, DealerCode TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Vin TEXT, Model TEXT NOT NULL, RecipientName TEXT NOT NULL, RecipientPhone TEXT NOT NULL, DeliveryAddress TEXT NOT NULL, TransporterName TEXT, PlateNo TEXT, DeliveryExpectedDate TEXT, DeliveredAt TEXT, Status INTEGER NOT NULL, Remark TEXT, HandoverNote TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT, CancelledAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeliveryOrders_OrgId_DeliveryOrderNo ON DeliveryOrders(OrgId, DeliveryOrderNo)",
+                "CREATE TABLE IF NOT EXISTS DealerOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, OrderNo TEXT NOT NULL, DealerCode TEXT NOT NULL, DealerName TEXT NOT NULL, OrderType INTEGER NOT NULL, OrderMonth TEXT NOT NULL, SalesPolicyCode TEXT, Status INTEGER NOT NULL, TotalQuantity INTEGER NOT NULL, TotalAmount REAL NOT NULL, Remark TEXT, RejectReason TEXT, CreatedAt TEXT NOT NULL, Approved1At TEXT, Approved2At TEXT, CancelledAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_DealerOrders_OrgId_OrderNo ON DealerOrders(OrgId, OrderNo)",
+                "CREATE TABLE IF NOT EXISTS DealerOrderItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrderId INTEGER NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, RequestedQuantity INTEGER NOT NULL, ApprovedQuantity INTEGER NOT NULL, UnitPrice REAL NOT NULL, TotalAmount REAL NOT NULL, Remark TEXT, FOREIGN KEY(OrderId) REFERENCES DealerOrders(Id) ON DELETE CASCADE)",
+                "CREATE TABLE IF NOT EXISTS Leads (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT, InterestedModel TEXT NOT NULL, DealerCode TEXT NOT NULL, Source TEXT NOT NULL, SalesConsultant TEXT, Status INTEGER NOT NULL, Note TEXT, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Leads_OrgId_Code ON Leads(OrgId, Code)",
+                "CREATE TABLE IF NOT EXISTS Quotations (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, QuoteNo TEXT NOT NULL, LeadCode TEXT, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, DealerCode TEXT NOT NULL, ListPrice REAL NOT NULL, Discount REAL NOT NULL, PromoAmount REAL NOT NULL, TotalPrice REAL NOT NULL, Status INTEGER NOT NULL, ValidUntil TEXT NOT NULL, Note TEXT, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Quotations_OrgId_QuoteNo ON Quotations(OrgId, QuoteNo)",
+                "CREATE TABLE IF NOT EXISTS Invoices (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, InvoiceNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, TaxCode TEXT, Address TEXT, Model TEXT NOT NULL, Vin TEXT, Subtotal REAL NOT NULL, VatAmount REAL NOT NULL, TotalAmount REAL NOT NULL, Status INTEGER NOT NULL, IssuedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Invoices_OrgId_InvoiceNo ON Invoices(OrgId, InvoiceNo)"
+            };
+            foreach (var sql in sqls)
+            {
+                try { await db.Database.ExecuteSqlRawAsync(sql); }
+                catch (Exception ex) { Log.Debug("SQLite migration ({Sql}): {Msg}", sql, ex.Message); }
+            }
         }
-        catch
+        else if (db.Database.IsNpgsql())
         {
-            // Bỏ qua nếu DB là Postgres hoặc đã có bảng
+            var pgSqls = new[]
+            {
+                "CREATE TABLE IF NOT EXISTS public.\"Leads\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Email\" text NULL, \"InterestedModel\" text NOT NULL DEFAULT '', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Source\" text NOT NULL DEFAULT 'Showroom', \"SalesConsultant\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"Quotations\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"QuoteNo\" text NOT NULL DEFAULT '', \"LeadCode\" text NULL, \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"ListPrice\" numeric NOT NULL DEFAULT 0, \"Discount\" numeric NOT NULL DEFAULT 0, \"PromoAmount\" numeric NOT NULL DEFAULT 0, \"TotalPrice\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"ValidUntil\" timestamp NOT NULL DEFAULT now(), \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"Invoices\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"InvoiceNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"Address\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"Vin\" text NULL, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"TotalAmount\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"IssuedAt\" timestamp NOT NULL DEFAULT now())"
+            };
+            foreach (var sql in pgSqls)
+            {
+                try { await db.Database.ExecuteSqlRawAsync(sql); }
+                catch (Exception ex) { Log.Warning("Postgres migration ({Sql}): {Msg}", sql, ex.Message); }
+            }
         }
 
         var orgId = TenantContext.DefaultOrgId;
@@ -278,6 +245,42 @@ public static class Seeder
 
             db.DealerOrders.AddRange(ord1, ord2);
             await db.SaveChangesAsync();
+        }
+
+        if (!await db.Leads.AnyAsync(l => l.OrgId == orgId))
+        {
+            db.Leads.AddRange(
+                new SalesLead { OrgId = orgId, Code = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Email = "quan.tm@gmail.com", InterestedModel = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đã lái thử bản Đặc biệt, quan tâm màu Trắng", CreatedAt = DateTime.Now.AddDays(-4) },
+                new SalesLead { OrgId = orgId, Code = "LD26030102", CustomerName = "Nguyễn Ngọc Bích", Phone = "0917223399", Email = "bich.nn@company.vn", InterestedModel = "Accent 1.5 AT", DealerCode = "VN001", Source = "Website", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.New, Note = "Đăng ký nhận báo giá trả góp 70%", CreatedAt = DateTime.Now.AddDays(-1) },
+                new SalesLead { OrgId = orgId, Code = "LD26030103", CustomerName = "Lê Thị Mai", Phone = "0909876543", InterestedModel = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Converted, Note = "Đã chốt hợp đồng SO2603200003", CreatedAt = DateTime.Now.AddDays(-5) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Quotations.AnyAsync(q => q.OrgId == orgId))
+        {
+            db.Quotations.AddRange(
+                new Quotation { OrgId = orgId, QuoteNo = "BG26030101", LeadCode = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Model = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", ColorCode = "Trắng", DealerCode = "VN001", ListPrice = 939_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 909_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Tặng gói phụ kiện phim cách nhiệt + thảm sàn", CreatedAt = DateTime.Now.AddDays(-2) },
+                new Quotation { OrgId = orgId, QuoteNo = "BG26030102", CustomerName = "Hoàng Quốc Việt", Phone = "0983556677", Model = "Palisade 2.2D Exclusive", SpecCode = "PAL-EXC", ColorCode = "Đen", DealerCode = "VN002", ListPrice = 1_469_000_000m, Discount = 30_000_000m, PromoAmount = 0, TotalPrice = 1_439_000_000m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), CreatedAt = DateTime.Now.AddHours(-10) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Invoices.AnyAsync(i => i.OrgId == orgId))
+        {
+            var deliveredOrder = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == orgId && o.Code == "SO2602150002");
+            if (deliveredOrder != null)
+            {
+                var sub = Math.Round(deliveredOrder.NetPrice / 1.1m, 0);
+                db.Invoices.Add(new SalesInvoice
+                {
+                    OrgId = orgId, InvoiceNo = "HD260215001", OrderId = deliveredOrder.Id, OrderCode = deliveredOrder.Code,
+                    CustomerName = deliveredOrder.CustomerName, TaxCode = "0108992211", Address = "Cầu Giấy, Hà Nội",
+                    Model = deliveredOrder.Model, Vin = deliveredOrder.Vin, Subtotal = sub, VatAmount = deliveredOrder.NetPrice - sub,
+                    TotalAmount = deliveredOrder.NetPrice, Status = InvoiceStatus.Issued, IssuedAt = deliveredOrder.DeliveredAt ?? DateTime.Now.AddDays(-10)
+                });
+                await db.SaveChangesAsync();
+            }
         }
     }
 }
