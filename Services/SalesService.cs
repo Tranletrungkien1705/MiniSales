@@ -62,7 +62,9 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (!string.IsNullOrWhiteSpace(q))
         {
             var kw = $"%{q.Trim()}%";
-            query = query.Where(x => EF.Functions.Like(x.Code, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Model, kw) || (x.Vin != null && EF.Functions.Like(x.Vin, kw)));
+            query = db.Database.IsNpgsql()
+                ? query.Where(x => EF.Functions.ILike(x.Code, kw) || EF.Functions.ILike(x.CustomerName, kw) || EF.Functions.ILike(x.Model, kw) || (x.Vin != null && EF.Functions.ILike(x.Vin, kw)))
+                : query.Where(x => EF.Functions.Like(x.Code, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Model, kw) || (x.Vin != null && EF.Functions.Like(x.Vin, kw)));
         }
         var items = await query.OrderByDescending(x => x.Id).Take(500).Select(x => new
         {
@@ -174,7 +176,9 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (!string.IsNullOrWhiteSpace(q))
         {
             var kw = $"%{q.Trim()}%";
-            query = query.Where(x => EF.Functions.Like(x.Code, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Phone, kw) || EF.Functions.Like(x.InterestedModel, kw));
+            query = db.Database.IsNpgsql()
+                ? query.Where(x => EF.Functions.ILike(x.Code, kw) || EF.Functions.ILike(x.CustomerName, kw) || EF.Functions.ILike(x.Phone, kw) || EF.Functions.ILike(x.InterestedModel, kw))
+                : query.Where(x => EF.Functions.Like(x.Code, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Phone, kw) || EF.Functions.Like(x.InterestedModel, kw));
         }
         var items = await query.OrderByDescending(x => x.Id).Take(300).Select(x => new
         {
@@ -234,7 +238,9 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (!string.IsNullOrWhiteSpace(q))
         {
             var kw = $"%{q.Trim()}%";
-            query = query.Where(x => EF.Functions.Like(x.QuoteNo, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Model, kw));
+            query = db.Database.IsNpgsql()
+                ? query.Where(x => EF.Functions.ILike(x.QuoteNo, kw) || EF.Functions.ILike(x.CustomerName, kw) || EF.Functions.ILike(x.Model, kw))
+                : query.Where(x => EF.Functions.Like(x.QuoteNo, kw) || EF.Functions.Like(x.CustomerName, kw) || EF.Functions.Like(x.Model, kw));
         }
         var items = await query.OrderByDescending(x => x.Id).Take(300).Select(x => new
         {
