@@ -8,10 +8,12 @@ using Microsoft.IdentityModel.Tokens;
 using MiniSales.Data;
 using MiniSales.Models;
 using MiniSales.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+QuestPDF.Settings.License = LicenseType.Community;
 FleetObs.ConfigureLogger("minisales");
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,6 +31,7 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<ISalesService, SalesService>();
 builder.Services.AddScoped<IDeliveryOrderService, DeliveryOrderService>();
 builder.Services.AddScoped<IDealerOrderService, DealerOrderService>();
+builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
@@ -438,7 +441,35 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
+// ===== Export Excel (.xlsx) & In PDF (.pdf) =====
+app.MapGet("/api/v1/export/sales.xlsx", async (IExportService exportSvc, CancellationToken ct) =>
+{
+    var bytes = await exportSvc.ExportSalesWorkbookAsync(ct);
+    return Results.File(
+        bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "minisales-bao-cao-ban-hang.xlsx");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/orders/{id}/contract.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
+{
+    var res = await exportSvc.ExportOrderContractPdfAsync(id, ct);
+    return res is null
+        ? Results.NotFound(new { id, error = "Không tìm thấy hợp đồng." })
+        : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
+{
+    var res = await exportSvc.ExportOrderDeliveryPdfAsync(id, ct);
+    return res is null
+        ? Results.NotFound(new { id, error = "Không tìm thấy hợp đồng / lệnh giao." })
+        : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
+}).RequireAuthorization();
+
 app.Run();
+
+public partial class Program { }
 
 record LoginDto(string? Email, string? Password);
 record RegisterOrgDto(string Name);
