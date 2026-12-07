@@ -53,8 +53,15 @@ public static class Seeder
             db.Orgs.Add(new Org { Id = orgId, Name = "Showroom Hyundai Đông Đô", ApiKey = "demo-sales" });
         await db.SaveChangesAsync();
 
-        // 1. Seed 16 Hợp đồng bán lẻ (idempotent theo Code) across Tucson/SantaFe/Accent/Creta/IONIQ 5/Palisade
+        await SeedRichEnterpriseDataAsync(db);
+    }
+
+    public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
+    {
+        var orgId = TenantContext.DefaultOrgId;
         var now = DateTime.Now;
+
+        // 1. Backfill 20 Hợp đồng bán hàng (Automotive Dealership + B2B Fleet & Omnichannel) idempotent theo Code
         var seedOrders = new[]
         {
             new SalesOrder { OrgId = orgId, Code = "SO2603010001", CustomerName = "Công ty CP Vận tải An Phát", Phone = "0988123456", Vin = "KMHE281BBSA129841", Model = "Santa Fe 2.5 HTRAC", DealerCode = "VN001", ListPrice = 1350000000m, Discount = 30000000m, NetPrice = 1320000000m, Paid = 1320000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5) },
@@ -72,15 +79,24 @@ public static class Seeder
             new SalesOrder { OrgId = orgId, Code = "SO2603200013", CustomerName = "Lý Văn Sơn", Phone = "0978445511", Vin = "KMHC851DFPU332018", Model = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", ListPrice = 640000000m, Discount = 18000000m, NetPrice = 622000000m, Paid = 622000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5) },
             new SalesOrder { OrgId = orgId, Code = "SO2603200014", CustomerName = "Đỗ Quang Huy", Phone = "0915334499", Vin = null, Model = "Accent 1.5 MT", DealerCode = "VN001", ListPrice = 439000000m, Discount = 10000000m, NetPrice = 429000000m, Paid = 0m, Status = SalesStatus.Draft, CreatedAt = now.AddHours(-16) },
             new SalesOrder { OrgId = orgId, Code = "SO2603200015", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Vin = "KMHKN81AFPU091204", Model = "IONIQ 5 Prestige", DealerCode = "VN002", ListPrice = 1450000000m, Discount = 35000000m, NetPrice = 1415000000m, Paid = 1415000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-9), DeliveredAt = now.AddDays(-4) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200016", CustomerName = "Trương Văn Lộc", Phone = "0933119988", Vin = null, Model = "Tucson 2.0 AT", DealerCode = "VN001", ListPrice = 845000000m, Discount = 15000000m, NetPrice = 830000000m, Paid = 0m, Status = SalesStatus.Cancelled, CreatedAt = now.AddDays(-8) }
+            new SalesOrder { OrgId = orgId, Code = "SO2603200016", CustomerName = "Trương Văn Lộc", Phone = "0933119988", Vin = null, Model = "Tucson 2.0 AT", DealerCode = "VN001", ListPrice = 845000000m, Discount = 15000000m, NetPrice = 830000000m, Paid = 0m, Status = SalesStatus.Cancelled, CreatedAt = now.AddDays(-8) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250017", CustomerName = "Công ty CP Dịch vụ Du lịch Phương Nam", Phone = "02838229900", Vin = "KMHCUS20DRU441001", Model = "Custin 2.0T Cao Cấp (Lô B2B)", DealerCode = "VN003", ListPrice = 999000000m, Discount = 35000000m, NetPrice = 964000000m, Paid = 964000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-11), DeliveredAt = now.AddDays(-5) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250018", CustomerName = "Nguyễn Hoàng Minh (Đơn Omnichannel Web)", Phone = "0909334455", Vin = "KMHPAL22DRU882112", Model = "Palisade 2.2D Exclusive", DealerCode = "OMNI-HCM", ListPrice = 1469000000m, Discount = 30000000m, NetPrice = 1439000000m, Paid = 1439000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-3) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250019", CustomerName = "Công ty TNHH Thương mại & Kho vận Bắc Việt", Phone = "02437788990", Vin = "KMHSTG15DRU550901", Model = "Stargazer X 1.5 Cao Cấp", DealerCode = "VN004", ListPrice = 599000000m, Discount = 19000000m, NetPrice = 580000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250020", CustomerName = "Lê Vũ Thành Đạt (Đơn TikTok Shop)", Phone = "0917665544", Vin = "KMHELA16DRU331088", Model = "Elantra 1.6 Turbo N-Line", DealerCode = "OMNI-HN", ListPrice = 799000000m, Discount = 20000000m, NetPrice = 779000000m, Paid = 779000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-7), DeliveredAt = now.AddDays(-2) }
         };
-        var existOrderCodes = (await db.Orders.Where(o => o.OrgId == orgId).Select(o => o.Code).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newOrders = seedOrders.Where(o => !existOrderCodes.Contains(o.Code)).ToList();
-        if (newOrders.Count > 0) { db.Orders.AddRange(newOrders); await db.SaveChangesAsync(); }
+        foreach (var o in seedOrders)
+        {
+            if (!await db.Orders.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId && x.Code == o.Code))
+                db.Orders.Add(o);
+        }
+        await db.SaveChangesAsync();
 
-        var allOrders = await db.Orders.Where(o => o.OrgId == orgId).ToDictionaryAsync(o => o.Code, StringComparer.OrdinalIgnoreCase);
+        var allOrders = await db.Orders.IgnoreQueryFilters()
+            .Where(o => o.OrgId == orgId)
+            .ToDictionaryAsync(o => o.Code, StringComparer.OrdinalIgnoreCase);
 
-        // 2. Seed Phiếu thu cọc & thanh toán (idempotent theo RefNo)
+        // 2. Backfill Phiếu thu cọc & thanh toán (idempotent theo RefNo)
         var paySpecs = new (string OrderCode, string Kind, decimal Amount, string RefNo, int DaysAgo)[]
         {
             ("SO2603010001", "Deposit", 200000000m, "DEP-SF-001", 5),
@@ -99,36 +115,50 @@ public static class Seeder
             ("SO2603200012", "Deposit", 100000000m, "DEP-IQE-012", 3),
             ("SO2603200013", "Payment", 622000000m, "PAY-CRS-013", 4),
             ("SO2603200015", "Deposit", 200000000m, "DEP-IQP-015", 9),
-            ("SO2603200015", "Payment", 1215000000m, "PAY-IQP-015", 6)
+            ("SO2603200015", "Payment", 1215000000m, "PAY-IQP-015", 6),
+            ("SO2603250017", "Payment", 964000000m, "PAY-B2B-017", 8),
+            ("SO2603250018", "Payment", 1439000000m, "PAY-OMNI-018", 2),
+            ("SO2603250019", "Deposit", 100000000m, "DEP-B2B-019", 2),
+            ("SO2603250020", "Payment", 779000000m, "PAY-OMNI-020", 5)
         };
-        var existPayRefs = (await db.Payments.Where(p => p.OrgId == orgId && p.RefNo != null).Select(p => p.RefNo!).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newPays = new List<Payment>();
         foreach (var ps in paySpecs)
         {
-            if (!existPayRefs.Contains(ps.RefNo) && allOrders.TryGetValue(ps.OrderCode, out var ord))
+            if (!await db.Payments.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId && p.RefNo == ps.RefNo)
+                && allOrders.TryGetValue(ps.OrderCode, out var ord))
             {
-                newPays.Add(new Payment { OrgId = orgId, OrderId = ord.Id, Kind = ps.Kind, Amount = ps.Amount, RefNo = ps.RefNo, At = now.AddDays(-ps.DaysAgo) });
-                existPayRefs.Add(ps.RefNo);
+                db.Payments.Add(new Payment { OrgId = orgId, OrderId = ord.Id, Kind = ps.Kind, Amount = ps.Amount, RefNo = ps.RefNo, At = now.AddDays(-ps.DaysAgo) });
             }
         }
-        if (newPays.Count > 0) { db.Payments.AddRange(newPays); await db.SaveChangesAsync(); }
+        await db.SaveChangesAsync();
 
-        // 3. Seed Lệnh giao xe xuất kho (DO) idempotent theo DeliveryOrderNo
+        // 3. Backfill 18 Lệnh giao xe xuất kho / B2B & Omnichannel DeliveryOrders (idempotent theo DeliveryOrderNo)
         var doSpecs = new (string DoNo, string OrderCode, string RecName, string RecPhone, string Addr, string Trans, string Plate, DeliveryOrderStatus Status, string? Remark, string? Handover)[]
         {
-            ("DO2603010001", "SO2603010001", "Trần Văn An (Tài xế nhận xe)", "0912888999", "Kho vận Hyundai Thành Công, KCN Gián Khẩu, Ninh Bình", "Đội xe Vận tải Nam Trung", "29C-888.99", DeliveryOrderStatus.Approved, "Xe đã kiểm tra PDI đạt tiêu chuẩn xuất kho", null),
-            ("DO2602150002", "SO2602150002", "Nguyễn Văn Hùng", "0912345678", "Đại lý Hyundai Đông Đô, Cầu Giấy, Hà Nội", "Xe cứu hộ / Chuyên dùng HTC", "30H-123.45", DeliveryOrderStatus.Delivered, null, "Đã bàn giao xe kèm 2 chìa smartkey, sổ bảo hành và biên bản kiểm tra đạt chuẩn."),
-            ("DO2603200003", "SO2603200007", "Vũ Hoàng Anh", "0936114477", "Showroom Hyundai Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội", "Xe lồng chuyên dùng Miền Bắc", "29H-441.20", DeliveryOrderStatus.Pending, "Chờ duyệt xuất kho giao xe cuối tuần", null),
-            ("DO2603200004", "SO2603200005", "Phạm Ngọc Long", "0977112299", "Đại lý Hyundai Đông Đô, Cầu Giấy, Hà Nội", "Giao trực tiếp tại Showroom", "30K-552.10", DeliveryOrderStatus.Delivered, null, "Khách nhận xe hài lòng, đủ bộ đồ nghề theo xe."),
-            ("DO2603200005", "SO2603200013", "Lý Văn Sơn", "0978445511", "Showroom Hyundai Giải Phóng, Hoàng Mai, Hà Nội", "Đội vận tải HTC", "29C-773.11", DeliveryOrderStatus.Approved, "Đã hoàn tất hồ sơ xuất xưởng và đăng kiểm", null)
+            ("DO2603010001", "SO2603010001", "Trần Văn An (Tài xế nhận xe)", "0912888999", "Kho vận KCN Gián Khẩu, Ninh Bình", "Đội xe Vận tải Nam Trung", "29C-888.99", DeliveryOrderStatus.Approved, "Xe đã kiểm tra PDI đạt tiêu chuẩn xuất kho", null),
+            ("DO2602150002", "SO2602150002", "Nguyễn Văn Hùng", "0912345678", "Đại lý Cầu Giấy, Hà Nội", "Xe chuyên dùng ĐL", "30H-123.45", DeliveryOrderStatus.Delivered, null, "Đã bàn giao xe kèm 2 chìa smartkey và sổ bảo hành."),
+            ("DO2603200003", "SO2603200007", "Vũ Hoàng Anh", "0936114477", "Showroom Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội", "Xe lồng Miền Bắc", "29H-441.20", DeliveryOrderStatus.Pending, "Chờ duyệt xuất kho giao xe cuối tuần", null),
+            ("DO2603200004", "SO2603200005", "Phạm Ngọc Long", "0977112299", "Đại lý Đông Đô, Cầu Giấy, Hà Nội", "Giao trực tiếp tại Showroom", "30K-552.10", DeliveryOrderStatus.Delivered, null, "Khách nhận xe hài lòng, đủ bộ đồ nghề."),
+            ("DO2603200005", "SO2603200013", "Lý Văn Sơn", "0978445511", "Showroom Giải Phóng, Hoàng Mai, Hà Nội", "Đội vận tải trung tâm", "29C-773.11", DeliveryOrderStatus.Approved, "Đã hoàn tất hồ sơ xuất xưởng", null),
+            ("DO2603250006", "SO2603200009", "Bùi Quốc Khánh", "0983990011", "Showroom Long Biên, Hà Nội", "Giao trực tiếp", "30K-882.10", DeliveryOrderStatus.Delivered, null, "Bàn giao xe Tucson Turbo + tem bảo hành QR."),
+            ("DO2603250007", "SO2603200011", "Hoàng Đức Thịnh", "0902778899", "Đại lý Thanh Xuân, Hà Nội", "Đội xe giao nhận HN", "29A-661.09", DeliveryOrderStatus.Delivered, null, "Hoàn tất thủ tục đăng kiểm và giao chìa."),
+            ("DO2603250008", "SO2603200015", "Ngô Bảo Trâm", "0906228833", "Quận 7, TP.HCM", "Giao tận nhà Omnichannel", "51K-912.04", DeliveryOrderStatus.Delivered, "Giao xe điện kèm bộ sạc di động 7.4kW", "Khách đã ký biên bản nghiệm thu pin 100%."),
+            ("DO2603250009", "SO2603250017", "Đội xe Du lịch Phương Nam", "02838229900", "Khu chế xuất Tân Thuận, Quận 7, TP.HCM", "Vận tải Nam Bộ", "51D-441.01", DeliveryOrderStatus.Delivered, "Bàn giao lô B2B du lịch", "Đã bàn giao hóa đơn GTGT và hồ sơ đăng ký."),
+            ("DO2603250010", "SO2603250018", "Nguyễn Hoàng Minh", "0909334455", "Thảo Điền, TP Thủ Đức, TP.HCM", "Giao nhanh Omnichannel HCM", "51C-882.12", DeliveryOrderStatus.Approved, "Đơn Web đã thanh toán 100%, chuẩn bị giao tận nơi", null),
+            ("DO2603250011", "SO2603250020", "Lê Vũ Thành Đạt", "0917665544", "Tây Hồ, Hà Nội", "Giao nhanh Omnichannel HN", "30L-331.88", DeliveryOrderStatus.Delivered, "Đơn đặt online TikTok Shop", "Bàn giao thành công đúng khung giờ hẹn."),
+            ("DO2603250012", "SO2603200003", "Lê Thị Mai", "0909876543", "Showroom Cầu Giấy, Hà Nội", "Giao tại đại lý", "30K-334.55", DeliveryOrderStatus.Pending, "Chờ khách hoàn tất giải ngân ngân hàng", null),
+            ("DO2603250013", "SO2603200004", "Trần Minh Quân", "0904123789", "Đại lý Đông Đô, Hà Nội", "Giao tại đại lý", "29C-199.22", DeliveryOrderStatus.Pending, "Đang hoàn thiện dán phim cách nhiệt", null),
+            ("DO2603250014", "SO2603200006", "Công ty TNHH Công nghệ Xanh", "0913889977", "KCN Hòa Lạc, Thạch Thất, Hà Nội", "Đội xe chuyên dụng EV", "29H-892.15", DeliveryOrderStatus.Approved, "Đơn B2B doanh nghiệp xanh, đã kiểm tra trạm sạc", null),
+            ("DO2603250015", "SO2603200010", "Nguyễn Thị Thanh Tâm", "0919443322", "Showroom Hải Phòng", "Xe lồng Tuyến 5B", "15C-099.31", DeliveryOrderStatus.Pending, "Chờ điều phối xe lồng từ kho Ninh Bình", null),
+            ("DO2603250016", "SO2603200012", "Tạ Minh Phương", "0945667788", "Showroom Cầu Giấy, Hà Nội", "Đội xe trung tâm", "30K-512.00", DeliveryOrderStatus.Pending, "Chờ gán số khung lô nhập tháng mới", null),
+            ("DO2603250017", "SO2603250019", "Kho vận Bắc Việt", "02437788990", "KCN VSIP Bắc Ninh", "Vận tải Bắc Việt", "99C-550.90", DeliveryOrderStatus.Approved, "Đơn B2B fleet đã duyệt xuất kho trước", null),
+            ("DO2603250018", "SO2603200016", "Trương Văn Lộc", "0933119988", "Hà Nội", "Giao tại đại lý", "30A-000.16", DeliveryOrderStatus.Cancelled, "Hủy lệnh do khách hủy hợp đồng đặt xe", null)
         };
-        var existDos = (await db.DeliveryOrders.Where(d => d.OrgId == orgId).Select(d => d.DeliveryOrderNo).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newDos = new List<DeliveryOrder>();
         foreach (var ds in doSpecs)
         {
-            if (!existDos.Contains(ds.DoNo) && allOrders.TryGetValue(ds.OrderCode, out var ord))
+            if (!await db.DeliveryOrders.IgnoreQueryFilters().AnyAsync(d => d.OrgId == orgId && d.DeliveryOrderNo == ds.DoNo)
+                && allOrders.TryGetValue(ds.OrderCode, out var ord))
             {
-                newDos.Add(new DeliveryOrder
+                db.DeliveryOrders.Add(new DeliveryOrder
                 {
                     OrgId = orgId, DeliveryOrderNo = ds.DoNo, OrderId = ord.Id, OrderCode = ord.Code,
                     DealerCode = ord.DealerCode, CustomerName = ord.CustomerName, Phone = ord.Phone,
@@ -138,69 +168,77 @@ public static class Seeder
                     Remark = ds.Remark, HandoverNote = ds.Handover,
                     CreatedAt = now.AddDays(-3),
                     ApprovedAt = ds.Status is DeliveryOrderStatus.Approved or DeliveryOrderStatus.Delivered ? now.AddDays(-2) : null,
-                    DeliveredAt = ds.Status == DeliveryOrderStatus.Delivered ? (ord.DeliveredAt ?? now.AddDays(-1)) : null
+                    DeliveredAt = ds.Status == DeliveryOrderStatus.Delivered ? (ord.DeliveredAt ?? now.AddDays(-1)) : null,
+                    CancelledAt = ds.Status == DeliveryOrderStatus.Cancelled ? now.AddDays(-1) : null
                 });
-                existDos.Add(ds.DoNo);
             }
         }
-        if (newDos.Count > 0) { db.DeliveryOrders.AddRange(newDos); await db.SaveChangesAsync(); }
+        await db.SaveChangesAsync();
 
-        // 4. Seed Đơn đặt hàng xe Đại lý (DealerOrders) idempotent theo OrderNo
-        var existDealerOrds = (await db.DealerOrders.Where(o => o.OrgId == orgId).Select(o => o.OrderNo).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var seedDealerOrds = new[]
+        // 4. Backfill 18 Đơn đặt hàng xe Đại lý & Phân phối B2B/Omnichannel (DealerOrders) idempotent theo OrderNo
+        var dealerSpecs = new (string OrderNo, string DealerCode, string DealerName, DealerOrderType Type, string Month, string Policy, DealerOrderStatus Status, string Remark, string? Reject, int DaysAgo, (string Model, string Spec, string Color, int Req, int App, decimal Price)[] Items)[]
         {
-            new DealerOrder
-            {
-                OrgId = orgId, OrderNo = "ORD2603010001", DealerCode = "VN001", DealerName = "Hyundai Đông Đô",
-                OrderType = DealerOrderType.Plan, OrderMonth = "2026-03", SalesPolicyCode = "CSC",
-                Status = DealerOrderStatus.Approved2, TotalQuantity = 8, TotalAmount = 9450000000m,
-                Remark = "Đơn đặt xe kế hoạch định kỳ tháng 3/2026 - Đại lý phân phối khu vực Miền Bắc",
-                CreatedAt = now.AddDays(-10), Approved1At = now.AddDays(-8), Approved2At = now.AddDays(-6),
-                Items = new List<DealerOrderItem>
-                {
-                    new() { Model = "Santa Fe 2.5 HTRAC", SpecCode = "SF25-PRE", ColorCode = "Trắng", RequestedQuantity = 5, ApprovedQuantity = 5, UnitPrice = 1350000000m, TotalAmount = 6750000000m, Remark = "Bản Premium nội thất nâu" },
-                    new() { Model = "Tucson 2.0 AT", SpecCode = "TU20-STD", ColorCode = "Đen", RequestedQuantity = 3, ApprovedQuantity = 3, UnitPrice = 900000000m, TotalAmount = 2700000000m, Remark = "Bản xăng tiêu chuẩn" }
-                }
-            },
-            new DealerOrder
-            {
-                OrgId = orgId, OrderNo = "ORD2603150002", DealerCode = "VN002", DealerName = "Hyundai Nam Trung",
-                OrderType = DealerOrderType.Unplan, OrderMonth = "2026-03", SalesPolicyCode = "STANDARD",
-                Status = DealerOrderStatus.Pending, TotalQuantity = 2, TotalAmount = 1480000000m,
-                Remark = "Đơn đặt bổ sung xe Creta phục vụ sự kiện lái thử", CreatedAt = now.AddDays(-1),
-                Items = new List<DealerOrderItem>
-                {
-                    new() { Model = "Creta 1.5 Cao Cấp", SpecCode = "CR15-PRE", ColorCode = "Đỏ", RequestedQuantity = 2, ApprovedQuantity = 0, UnitPrice = 740000000m, TotalAmount = 1480000000m, Remark = "Xe trưng bày showroom" }
-                }
-            },
-            new DealerOrder
-            {
-                OrgId = orgId, OrderNo = "ORD2603180003", DealerCode = "VN001", DealerName = "Hyundai Đông Đô",
-                OrderType = DealerOrderType.Plan, OrderMonth = "2026-04", SalesPolicyCode = "CSC",
-                Status = DealerOrderStatus.Approved1, TotalQuantity = 6, TotalAmount = 4930000000m,
-                Remark = "Kế hoạch phân bổ Accent & IONIQ 5 tháng 4", CreatedAt = now.AddDays(-4), Approved1At = now.AddDays(-2),
-                Items = new List<DealerOrderItem>
-                {
-                    new() { Model = "Accent 1.5 AT Cao Cấp", SpecCode = "AC15-PRE", ColorCode = "Trắng", RequestedQuantity = 4, ApprovedQuantity = 4, UnitPrice = 569000000m, TotalAmount = 2276000000m },
-                    new() { Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Xám Titan", RequestedQuantity = 2, ApprovedQuantity = 2, UnitPrice = 1327000000m, TotalAmount = 2654000000m }
-                }
-            },
-            new DealerOrder
-            {
-                OrgId = orgId, OrderNo = "ORD2603220004", DealerCode = "VN003", DealerName = "Hyundai Giải Phóng",
-                OrderType = DealerOrderType.Unplan, OrderMonth = "2026-04", SalesPolicyCode = "STANDARD",
-                Status = DealerOrderStatus.Pending, TotalQuantity = 4, TotalAmount = 3756000000m,
-                Remark = "Bổ sung Tucson 2.0 Đặc Biệt giao lô doanh nghiệp", CreatedAt = now.AddHours(-12),
-                Items = new List<DealerOrderItem>
-                {
-                    new() { Model = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", ColorCode = "Bạc", RequestedQuantity = 4, ApprovedQuantity = 0, UnitPrice = 939000000m, TotalAmount = 3756000000m }
-                }
-            }
+            ("ORD2603010001", "VN001", "Hyundai Đông Đô", DealerOrderType.Plan, "2026-03", "CSC", DealerOrderStatus.Approved2, "Đơn đặt xe kế hoạch tháng 3 - Miền Bắc", null, 10,
+                [("Santa Fe 2.5 HTRAC", "SF25-PRE", "Trắng", 5, 5, 1350000000m), ("Tucson 2.0 AT", "TU20-STD", "Đen", 3, 3, 900000000m)]),
+            ("ORD2603150002", "VN002", "Hyundai Nam Trung", DealerOrderType.Unplan, "2026-03", "STANDARD", DealerOrderStatus.Pending, "Đơn đặt bổ sung xe Creta lái thử", null, 1,
+                [("Creta 1.5 Cao Cấp", "CR15-PRE", "Đỏ", 2, 0, 740000000m)]),
+            ("ORD2603180003", "VN001", "Hyundai Đông Đô", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Approved1, "Kế hoạch phân bổ Accent & IONIQ 5", null, 4,
+                [("Accent 1.5 AT Cao Cấp", "AC15-PRE", "Trắng", 4, 4, 569000000m), ("IONIQ 5 Prestige", "IQ5-PRE", "Xám Titan", 2, 2, 1327000000m)]),
+            ("ORD2603220004", "VN003", "Hyundai Giải Phóng", DealerOrderType.Unplan, "2026-04", "STANDARD", DealerOrderStatus.Pending, "Bổ sung Tucson giao lô doanh nghiệp", null, 1,
+                [("Tucson 2.0 Đặc Biệt", "TUC-SPE", "Bạc", 4, 0, 939000000m)]),
+            ("ORD2603250005", "VN004", "Hyundai Hải Phòng", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Approved2, "Đơn kế hoạch cảng Hải Phòng tháng 4", null, 7,
+                [("Accent 1.5 AT", "AC15-AT", "Trắng", 6, 6, 529000000m), ("Creta 1.5 Đặc Biệt", "CR15-SPE", "Đen", 4, 4, 699000000m)]),
+            ("ORD2603250006", "VN005", "Hyundai Bình Dương", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Approved1, "Phân bổ xe gia đình 7 chỗ khu vực Đông Nam Bộ", null, 5,
+                [("Custin 2.0T Cao Cấp", "CUS-PRE", "Xám", 3, 3, 999000000m), ("Stargazer X 1.5", "STG-PRE", "Trắng", 5, 5, 599000000m)]),
+            ("ORD2603250007", "VN006", "Hyundai Đà Nẵng", DealerOrderType.Unplan, "2026-04", "STANDARD", DealerOrderStatus.Approved2, "Bổ sung xe phục vụ du lịch miền Trung", null, 6,
+                [("Palisade 2.2D Exclusive", "PAL-EXC", "Đen", 2, 2, 1469000000m)]),
+            ("ORD2603250008", "VN007", "Hyundai Cần Thơ", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Pending, "Kế hoạch bán hàng Đồng bằng Sông Cửu Long", null, 2,
+                [("Grand i10 1.2 AT", "I10-AT", "Đỏ", 5, 0, 455000000m), ("Accent 1.5 MT", "AC15-MT", "Bạc", 3, 0, 439000000m)]),
+            ("ORD2603250009", "OMNI-HN", "Kênh Omnichannel Miền Bắc", DealerOrderType.Unplan, "2026-04", "OMNI-B2C", DealerOrderStatus.Approved2, "Kho dự trữ đơn đặt trực tuyến Website/TikTok", null, 8,
+                [("IONIQ 5 Prestige", "IQ5-PRE", "Trắng", 3, 3, 1450000000m)]),
+            ("ORD2603250010", "OMNI-HCM", "Kênh Omnichannel Miền Nam", DealerOrderType.Unplan, "2026-04", "OMNI-B2C", DealerOrderStatus.Approved1, "Đáp ứng đơn giao nhanh nội thành TP.HCM", null, 3,
+                [("Elantra 1.6 Turbo N-Line", "ELA-N", "Xanh Dương", 2, 2, 799000000m), ("Venue 1.0 Turbo", "VEN-SPE", "Vàng Cát", 3, 3, 579000000m)]),
+            ("ORD2603250011", "B2B-CORP", "Phòng Kinh doanh B2B Doanh nghiệp", DealerOrderType.Plan, "2026-04", "FLEET", DealerOrderStatus.Approved2, "Hợp đồng khung cung cấp xe công vụ & taxi điện", null, 9,
+                [("IONIQ 5 Exclusive", "IQ5-EXC", "Trắng", 10, 10, 1300000000m)]),
+            ("ORD2603250012", "VN008", "Hyundai Quảng Ninh", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Approved1, "Đặt xe tháng 4 khu vực Đông Bắc", null, 4,
+                [("Santa Fe Hybrid", "SF-HEV", "Xanh Rừng", 2, 2, 1369000000m)]),
+            ("ORD2603250013", "VN002", "Hyundai Nam Trung", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Approved2, "Đơn định kỳ tháng 4 showroom Nam Trung", null, 11,
+                [("Tucson 1.6 Turbo", "TUC-TUR", "Đỏ", 3, 3, 1019000000m)]),
+            ("ORD2603250014", "VN003", "Hyundai Giải Phóng", DealerOrderType.Plan, "2026-04", "CSC", DealerOrderStatus.Pending, "Đề xuất phân bổ dòng SUV cỡ nhỏ", null, 1,
+                [("Venue 1.0 Turbo", "VEN-SPE", "Trắng", 4, 0, 579000000m)]),
+            ("ORD2603250015", "VN004", "Hyundai Hải Phòng", DealerOrderType.Unplan, "2026-03", "STANDARD", DealerOrderStatus.Rejected, "Đặt vượt hạn mức tín dụng bảo lãnh tháng 3", "Vượt hạn mức công nợ đại lý chưa tất toán", 12,
+                [("Palisade 2.2D Prestige", "PAL-PRE", "Đen", 3, 0, 1589000000m)]),
+            ("ORD2603250016", "VN005", "Hyundai Bình Dương", DealerOrderType.Unplan, "2026-03", "STANDARD", DealerOrderStatus.Cancelled, "Đại lý hủy đổi cấu hình màu sắc", null, 10,
+                [("Creta 1.5 Tiêu Chuẩn", "CR15-STD", "Bạc", 2, 0, 640000000m)]),
+            ("ORD2603250017", "VN001", "Hyundai Đông Đô", DealerOrderType.Unplan, "2026-04", "STANDARD", DealerOrderStatus.Approved2, "Đơn giao gấp phục vụ sự kiện doanh nghiệp", null, 5,
+                [("Custin 1.5T Đặc Biệt", "CUS-SPE", "Đen", 2, 2, 945000000m)]),
+            ("ORD2603250018", "B2B-LOGI", "Khối Vận tải & Logistics B2B", DealerOrderType.Plan, "2026-04", "FLEET", DealerOrderStatus.Pending, "Đề xuất cấp xe trung chuyển nhân sự KCN", null, 1,
+                [("Stargazer 1.5 Tiêu Chuẩn", "STG-STD", "Bạc", 6, 0, 489000000m)])
         };
-        var newDealerOrds = seedDealerOrds.Where(o => !existDealerOrds.Contains(o.OrderNo)).ToList();
-        if (newDealerOrds.Count > 0) { db.DealerOrders.AddRange(newDealerOrds); await db.SaveChangesAsync(); }
+        foreach (var d in dealerSpecs)
+        {
+            if (await db.DealerOrders.IgnoreQueryFilters().AnyAsync(o => o.OrgId == orgId && o.OrderNo == d.OrderNo)) continue;
+            var ord = new DealerOrder
+            {
+                OrgId = orgId, OrderNo = d.OrderNo, DealerCode = d.DealerCode, DealerName = d.DealerName,
+                OrderType = d.Type, OrderMonth = d.Month, SalesPolicyCode = d.Policy,
+                Status = d.Status, TotalQuantity = d.Items.Sum(i => i.Req), TotalAmount = d.Items.Sum(i => i.Req * i.Price),
+                Remark = d.Remark, RejectReason = d.Reject, CreatedAt = now.AddDays(-d.DaysAgo),
+                Approved1At = d.Status is DealerOrderStatus.Approved1 or DealerOrderStatus.Approved2 ? now.AddDays(-Math.Max(0, d.DaysAgo - 1)) : null,
+                Approved2At = d.Status == DealerOrderStatus.Approved2 ? now.AddDays(-Math.Max(0, d.DaysAgo - 2)) : null,
+                CancelledAt = d.Status == DealerOrderStatus.Cancelled ? now.AddDays(-Math.Max(0, d.DaysAgo - 1)) : null,
+                Items = d.Items.Select(i => new DealerOrderItem
+                {
+                    Model = i.Model, SpecCode = i.Spec, ColorCode = i.Color,
+                    RequestedQuantity = i.Req, ApprovedQuantity = i.App,
+                    UnitPrice = i.Price, TotalAmount = i.Req * i.Price
+                }).ToList()
+            };
+            db.DealerOrders.Add(ord);
+        }
+        await db.SaveChangesAsync();
 
-        // 5. Seed 18 Khách hàng tiềm năng (Leads) idempotent theo Code
+        // 5. Backfill 18 Khách hàng tiềm năng (Leads) idempotent theo Code
         var seedLeads = new[]
         {
             new SalesLead { OrgId = orgId, Code = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Email = "quan.tm@gmail.com", InterestedModel = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đã lái thử bản Đặc biệt, quan tâm màu Trắng", CreatedAt = now.AddDays(-6) },
@@ -222,11 +260,14 @@ public static class Seeder
             new SalesLead { OrgId = orgId, Code = "LD26030117", CustomerName = "Mai Thị Thanh Xuân", Phone = "0907881122", Email = "xuan.mtt@gmail.com", InterestedModel = "Santa Fe Exclusive", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.Quoted, Note = "Đã gửi bảng tính lăn bánh biển tỉnh", CreatedAt = now.AddDays(-2) },
             new SalesLead { OrgId = orgId, Code = "LD26030118", CustomerName = "Lương Thế Vinh", Phone = "0985112233", Email = "vinh.lt@vpb.vn", InterestedModel = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Contacted, Note = "Khách cần xuất hóa đơn công ty", CreatedAt = now.AddHours(-20) }
         };
-        var existLeadCodes = (await db.Leads.Where(l => l.OrgId == orgId).Select(l => l.Code).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newLeads = seedLeads.Where(l => !existLeadCodes.Contains(l.Code)).ToList();
-        if (newLeads.Count > 0) { db.Leads.AddRange(newLeads); await db.SaveChangesAsync(); }
+        foreach (var l in seedLeads)
+        {
+            if (!await db.Leads.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId && x.Code == l.Code))
+                db.Leads.Add(l);
+        }
+        await db.SaveChangesAsync();
 
-        // 6. Seed 16 Báo giá bán xe (Quotations) idempotent theo QuoteNo
+        // 6. Backfill 16 Báo giá bán xe (Quotations) idempotent theo QuoteNo
         var seedQuotes = new[]
         {
             new Quotation { OrgId = orgId, QuoteNo = "BG26030101", LeadCode = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Model = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", ColorCode = "Trắng", DealerCode = "VN001", ListPrice = 939_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 909_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Tặng gói phụ kiện phim cách nhiệt + thảm sàn", CreatedAt = now.AddDays(-4) },
@@ -246,36 +287,42 @@ public static class Seeder
             new Quotation { OrgId = orgId, QuoteNo = "BG26030115", LeadCode = "LD26030114", CustomerName = "Phạm Văn Lâm", Phone = "0974332211", Model = "Tucson 2.0 AT", SpecCode = "TUC-STD", ColorCode = "Đen", DealerCode = "VN001", ListPrice = 845_000_000m, Discount = 15_000_000m, PromoAmount = 0m, TotalPrice = 830_000_000m, Status = QuotationStatus.Expired, ValidUntil = DateTime.Today.AddDays(-2), Note = "Hết hạn hiệu lực báo giá tháng trước", CreatedAt = now.AddDays(-17) },
             new Quotation { OrgId = orgId, QuoteNo = "BG26030116", CustomerName = "Đoàn Mạnh Hùng", Phone = "0918669900", Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Xám mờ", DealerCode = "VN001", ListPrice = 1_450_000_000m, Discount = 30_000_000m, PromoAmount = 10_000_000m, TotalPrice = 1_410_000_000m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), Note = "Ưu đãi miễn phí 1 năm sạc công cộng", CreatedAt = now.AddHours(-3) }
         };
-        var existQuoteNos = (await db.Quotations.Where(q => q.OrgId == orgId).Select(q => q.QuoteNo).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newQuotes = seedQuotes.Where(q => !existQuoteNos.Contains(q.QuoteNo)).ToList();
-        if (newQuotes.Count > 0) { db.Quotations.AddRange(newQuotes); await db.SaveChangesAsync(); }
+        foreach (var q in seedQuotes)
+        {
+            if (!await db.Quotations.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId && x.QuoteNo == q.QuoteNo))
+                db.Quotations.Add(q);
+        }
+        await db.SaveChangesAsync();
 
-        // 7. Seed Hóa đơn GTGT bán xe (Invoices) idempotent theo InvoiceNo
+        // 7. Backfill 10 Hóa đơn GTGT bán xe (Invoices) idempotent theo InvoiceNo
         var invSpecs = new (string InvoiceNo, string OrderCode, string TaxCode, string Address)[]
         {
             ("HD260215001", "SO2602150002", "0108992211", "Cầu Giấy, Hà Nội"),
             ("HD260320002", "SO2603200005", "0109123456", "Đống Đa, Hà Nội"),
             ("HD260320003", "SO2603200009", "0107654321", "Thanh Xuân, Hà Nội"),
             ("HD260320004", "SO2603200011", "0106543210", "Ba Đình, Hà Nội"),
-            ("HD260320005", "SO2603200015", "0105432198", "Hoàn Kiếm, Hà Nội")
+            ("HD260320005", "SO2603200015", "0105432198", "Hoàn Kiếm, Hà Nội"),
+            ("HD260325006", "SO2603010001", "0101122334", "Long Biên, Hà Nội"),
+            ("HD260325007", "SO2603200007", "0102233445", "Bắc Từ Liêm, Hà Nội"),
+            ("HD260325008", "SO2603250017", "0309988776", "Quận 7, TP.HCM"),
+            ("HD260325009", "SO2603250018", "0308877665", "TP Thủ Đức, TP.HCM"),
+            ("HD260325010", "SO2603250020", "0103344556", "Tây Hồ, Hà Nội")
         };
-        var existInvs = (await db.Invoices.Where(i => i.OrgId == orgId).Select(i => i.InvoiceNo).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var newInvs = new List<SalesInvoice>();
         foreach (var iv in invSpecs)
         {
-            if (!existInvs.Contains(iv.InvoiceNo) && allOrders.TryGetValue(iv.OrderCode, out var ord))
+            if (!await db.Invoices.IgnoreQueryFilters().AnyAsync(i => i.OrgId == orgId && i.InvoiceNo == iv.InvoiceNo)
+                && allOrders.TryGetValue(iv.OrderCode, out var ord))
             {
                 var sub = Math.Round(ord.NetPrice / 1.1m, 0);
-                newInvs.Add(new SalesInvoice
+                db.Invoices.Add(new SalesInvoice
                 {
                     OrgId = orgId, InvoiceNo = iv.InvoiceNo, OrderId = ord.Id, OrderCode = ord.Code,
                     CustomerName = ord.CustomerName, TaxCode = iv.TaxCode, Address = iv.Address,
                     Model = ord.Model, Vin = ord.Vin, Subtotal = sub, VatAmount = ord.NetPrice - sub,
                     TotalAmount = ord.NetPrice, Status = InvoiceStatus.Issued, IssuedAt = ord.DeliveredAt ?? now.AddDays(-5)
                 });
-                existInvs.Add(iv.InvoiceNo);
             }
         }
-        if (newInvs.Count > 0) { db.Invoices.AddRange(newInvs); await db.SaveChangesAsync(); }
+        await db.SaveChangesAsync();
     }
 }

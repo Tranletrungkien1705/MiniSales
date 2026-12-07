@@ -88,4 +88,24 @@ public class SalesServiceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => dealer.CancelAsync(orderNo, null));
         }
     }
+
+    [Fact]
+    public async Task Seeder_IsIdempotent_AndBackfillsRichData()
+    {
+        var conn = new SqliteConnection("DataSource=:memory:");
+        conn.Open();
+        using (conn)
+        {
+            var opt = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+            var db = new AppDbContext(opt);
+            await Seeder.SeedAsync(db);
+            await Seeder.SeedAsync(db);
+            Assert.Equal(20, await db.Orders.CountAsync());
+            Assert.Equal(18, await db.DeliveryOrders.CountAsync());
+            Assert.Equal(18, await db.DealerOrders.CountAsync());
+            Assert.Equal(18, await db.Leads.CountAsync());
+            Assert.Equal(16, await db.Quotations.CountAsync());
+            Assert.Equal(10, await db.Invoices.CountAsync());
+        }
+    }
 }
