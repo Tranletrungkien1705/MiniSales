@@ -10,6 +10,8 @@ using MiniSales.Data;
 using MiniSales.Models;
 using MiniSales.Services;
 using Serilog;
+using VinaCore.Core;
+using VinaCore.Core.Copilot;
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -33,6 +35,31 @@ builder.Services.AddScoped<IDealerOrderService, DealerOrderService>();
 builder.Services.AddScoped<IMasterService, MasterService>();
 builder.Services.AddScoped<IBiReportService, BiReportService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IVinaCopilotTool, CheckVehicleStockTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CalculateQuoteAndDiscountTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreateSalesLeadDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreateSalesOrderDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, GetSalesKpiSummaryTool>();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = conn;
+    opts.SystemCode = "MiniSales";
+    opts.Persona = new VinaCopilotPersona(
+        BotName: "SalesCopilot",
+        SystemCode: "MiniSales",
+        RoleTitle: "Trợ lý Bán xe · TVBH & Trưởng phòng KD",
+        WelcomeMessage: "Xin chào! Tôi là SalesCopilot của MiniSales. Tôi có thể kiểm tra tồn kho VIN, tính báo giá & ngưỡng CK >10%, tạo Lead hoặc lập Đơn bán hàng (luôn có Thẻ Xác Nhận trước khi ghi DB).",
+        SuggestedPrompts:
+        [
+            "Kiểm tra tồn kho xe Tucson",
+            "Tính báo giá Tucson chiết khấu 12%",
+            "Tạo lead khách hàng anh Hùng 0903123456 quan tâm Accent",
+            "Lập đơn bán hàng cho chị Lan 0912345678 xe Creta",
+            "Xem báo cáo KPI doanh số"
+        ],
+        SystemInstruction: "Ưu tiên gọi công cụ kiểm tra tồn kho, tính báo giá CK >10%, tạo lead/đơn hàng hoặc KPI doanh số.");
+});
 builder.Services.AddHttpClient();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
@@ -772,6 +799,8 @@ app.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportS
         ? Results.NotFound(new { id, error = "Không tìm thấy hợp đồng / lệnh giao." })
         : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
 }).RequireAuthorization();
+
+app.UseVinaCorePlatform();
 
 app.MapFallbackToFile("index.html");
 

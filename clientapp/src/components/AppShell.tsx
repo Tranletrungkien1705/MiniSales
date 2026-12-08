@@ -33,6 +33,7 @@ import {
 import { downloadBinary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { LoginModal } from './LoginModal';
+import { VinaConsentCheckbox, submitVinaConsent } from '../vinacore-ui/components/VinaConsentCheckbox';
 
 interface NavItem {
   path: string;
@@ -87,6 +88,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [navSearch, setNavSearch] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [cTier1, setCTier1] = useState(true);
+  const [cTier2, setCTier2] = useState(true);
+  const [cBusy, setCBusy] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -200,6 +205,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <a className="vc-top-btn vc-hide-sm" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">
             Portal ↗
           </a>
+          <button type="button" className="vc-top-btn vc-hide-sm" onClick={() => setConsentOpen(true)}>
+            NĐ 13/2023
+          </button>
           {session.authenticated ? (
             <>
               <span className="vc-top-btn vc-hide-sm" title={session.email || ''}>
@@ -324,6 +332,60 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       <LoginModal />
+
+      {consentOpen && (
+        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setConsentOpen(false)}>
+          <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP</h3>
+              <button type="button" className="vc-btn" onClick={() => setConsentOpen(false)}>Đóng</button>
+            </div>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={cTier1}
+              consentPreferencesAndAiHistory={cTier2}
+              onChangeTier1={setCTier1}
+              onChangeTier2={setCTier2}
+              disabled={cBusy}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              <a
+                className="vc-btn"
+                href={`/api/v1/consent/export?download=1&email=${encodeURIComponent(session.email || 'admin@minisso.dev')}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Tải bản sao JSON
+              </a>
+              <button
+                type="button"
+                className="vc-btn vc-btn-primary"
+                disabled={cBusy || !cTier1}
+                onClick={async () => {
+                  setCBusy(true);
+                  try {
+                    await submitVinaConsent('', {
+                      email: session.email || 'admin@minisso.dev',
+                      fullName: session.name || 'Người dùng MiniSales',
+                      role: session.roles?.[0] || 'TVBH',
+                      systemCode: 'MiniSales',
+                      consentProfileAndLogin: cTier1,
+                      consentPreferencesAndAiHistory: cTier2,
+                    });
+                    showFlash(true, 'Đã lưu đồng thuận NĐ 13/2023.');
+                    setConsentOpen(false);
+                  } catch (ex: any) {
+                    showFlash(false, ex.message || 'Lỗi lưu đồng thuận.');
+                  } finally {
+                    setCBusy(false);
+                  }
+                }}
+              >
+                {cBusy ? 'Đang lưu...' : 'Lưu đồng thuận'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {cmdOpen && (
         <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCmdOpen(false); }}>

@@ -1,7 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell } from './components/AppShell';
+import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer';
 import { DashboardPage } from './pages/DashboardPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
@@ -16,6 +17,30 @@ import { MasterDataPage } from './pages/MasterDataPage';
 import { BankLoansPage } from './pages/BankLoansPage';
 import { RefundVouchersPage } from './pages/RefundVouchersPage';
 import { SlaAlertsPage } from './pages/SlaAlertsPage';
+
+const SalesCopilotMount: React.FC = () => {
+  const { session, showFlash } = useAuth();
+  return (
+    <VinaCopilotDrawer
+      key={session.email || 'guest'}
+      botName="SalesCopilot"
+      roleLabel={session.roles?.length ? session.roles.join(', ') : 'TVBH & Trưởng phòng KD'}
+      suggestedPrompts={[
+        'Kiểm tra tồn kho xe Tucson',
+        'Tính báo giá Tucson chiết khấu 12%',
+        'Tạo lead khách hàng anh Hùng 0903123456 quan tâm Accent',
+        'Lập đơn bán hàng cho chị Lan 0912345678 xe Creta',
+        'Xem báo cáo KPI doanh số',
+      ]}
+      welcomeMessage="Xin chào! Tôi là SalesCopilot của MiniSales. Tôi có thể kiểm tra tồn kho VIN, tính báo giá & ngưỡng CK >10%, tạo Lead hoặc lập Đơn bán hàng (luôn xác nhận trước khi ghi DB)."
+      onActionConfirmed={(data: any) => {
+        if (data?.entityCode) {
+          showFlash(true, `SalesCopilot đã xác nhận thao tác (${data.entityCode}).`);
+        }
+      }}
+    />
+  );
+};
 
 export const App: React.FC = () => {
   return (
@@ -56,6 +81,7 @@ export const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AppShell>
+        <SalesCopilotMount />
       </BrowserRouter>
     </AuthProvider>
   );

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from '../vinacore-ui/components/VinaConsentCheckbox';
 
 export const LoginModal: React.FC = () => {
   const { loginOpen, loginNotice, closeLogin, refreshSession, showFlash } = useAuth();
@@ -9,6 +10,9 @@ export const LoginModal: React.FC = () => {
   const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errMsg, setErrMsg] = useState('');
+  const [consentTier1, setConsentTier1] = useState(false);
+  const [consentTier2, setConsentTier2] = useState(true);
+  const [consentErr, setConsentErr] = useState(false);
 
   if (!loginOpen) return null;
 
@@ -17,6 +21,12 @@ export const LoginModal: React.FC = () => {
     setErrMsg('');
     if (!email.trim() || !password) {
       setErrMsg('Vui lòng nhập đầy đủ email và mật khẩu.');
+      return;
+    }
+    const consentCheck = validateVinaConsentState(consentTier1);
+    if (!consentCheck.valid) {
+      setConsentErr(true);
+      setErrMsg(consentCheck.message || 'Vui lòng xác nhận đồng ý Mức 1 (NĐ 13/2023/NĐ-CP).');
       return;
     }
     setSubmitting(true);
@@ -33,6 +43,14 @@ export const LoginModal: React.FC = () => {
         return;
       }
       const sess = await refreshSession();
+      await submitVinaConsent('', {
+        email: email.trim(),
+        fullName: sess.name || email.trim(),
+        role: sess.roles?.[0] || 'TVBH',
+        systemCode: 'MiniSales',
+        consentProfileAndLogin: consentTier1,
+        consentPreferencesAndAiHistory: consentTier2,
+      }).catch(() => {});
       closeLogin();
       showFlash(true, `Xin chào ${sess.name || email}!`);
     } catch {
@@ -91,6 +109,17 @@ export const LoginModal: React.FC = () => {
             Tài khoản mẫu: <span className="mono">admin@minisso.dev</span> / <span className="mono">Admin@123</span>
           </div>
 
+          <div style={{ marginTop: 12 }}>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentTier1}
+              consentPreferencesAndAiHistory={consentTier2}
+              onChangeTier1={(v: boolean) => { setConsentTier1(v); if (v) setConsentErr(false); }}
+              onChangeTier2={setConsentTier2}
+              showError={consentErr}
+              disabled={submitting}
+            />
+          </div>
+
           {(errMsg || loginNotice) && (
             <div className="flash err" style={{ marginTop: 10, marginBottom: 0 }}>
               <span>{errMsg || loginNotice}</span>
@@ -99,7 +128,7 @@ export const LoginModal: React.FC = () => {
 
           <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span className="muted" style={{ fontSize: 11.5 }}>Hỗ trợ SSO doanh nghiệp</span>
-            <button type="submit" className="btn" disabled={submitting} style={{ minWidth: 130 }}>
+            <button type="submit" className="btn" disabled={submitting || !consentTier1} style={{ minWidth: 130 }}>
               {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
             </button>
           </div>
