@@ -1,0 +1,225 @@
+using Microsoft.EntityFrameworkCore;
+using MiniSales.Data;
+using MiniSales.Models;
+
+namespace MiniSales.Services;
+
+public interface IBiReportService
+{
+    Task<SalesBiReportDto> GetSalesBiReportAsync(string? dealer = null, DateTime? from = null, DateTime? to = null, CancellationToken ct = default);
+}
+
+public sealed record SalesBiSummaryDto(
+    decimal NetRevenue,
+    decimal BookedRevenue,
+    decimal GrossProfit,
+    decimal GrossMarginPercent,
+    decimal Aov,
+    int TotalOrders,
+    int DeliveredCount,
+    int PendingApprovalDiscounts,
+    decimal TotalDepositsCollected,
+    decimal TotalOutstandingAr
+);
+
+public sealed record FunnelStageDto(string Stage, string Label, int Count, decimal ConversionPercent);
+public sealed record LostReasonDto(string ReasonCode, int Count);
+public sealed record BiFunnelDto(List<FunnelStageDto> Stages, decimal LeadToQuoteRate, decimal QuoteToOrderRate, decimal WinRate, List<LostReasonDto> LostReasons);
+
+public sealed record DealerMarginDto(string DealerCode, string DealerName, string ChannelType, int OrdersCount, int DeliveredCount, decimal NetRevenue, decimal CostTotal, decimal GrossProfit, decimal GrossMarginPercent, decimal CreditLimit, decimal CurrentReceivable);
+public sealed record ModelMarginDto(string Model, int UnitsCount, decimal NetRevenue, decimal AvgDiscountPercent, decimal GrossProfit, decimal GrossMarginPercent);
+public sealed record RepMarginDto(string StaffCode, string FullName, string DealerCode, string Title, string CommissionTier, int QuotaUnits, int SoldUnits, decimal Revenue, decimal CommissionAmount, decimal QuotaPercent);
+public sealed record ArAgingBucketDto(string Bucket, int Count, decimal Amount);
+public sealed record ArAgingItemDto(string OrderCode, string CustomerName, string Phone, string DealerCode, string Model, decimal NetPrice, decimal Paid, decimal Outstanding, int AgingDays, string Bucket, string Status);
+public sealed record DiscountAuditItemDto(string QuoteNo, string CustomerName, string DealerCode, string? SalesConsultant, string Model, decimal ListPrice, decimal TotalDiscount, decimal DiscountPercent, string Status, string? ApprovedBy, string? RejectionReason, DateTime CreatedAt);
+
+public sealed record SalesBiReportDto(
+    SalesBiSummaryDto Summary,
+    BiFunnelDto Funnel,
+    List<DealerMarginDto> ByDealer,
+    List<ModelMarginDto> ByModel,
+    List<RepMarginDto> BySalesRep,
+    List<ArAgingBucketDto> ArBuckets,
+    List<ArAgingItemDto> ArItems,
+    List<DiscountAuditItemDto> DiscountAuditItems
+);
+
+public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IBiReportService
+{
+    private Guid Org => tenant.OrgId;
+
+    public async Task<SalesBiReportDto> GetSalesBiReportAsync(string? dealer = null, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var ordersQ = db.Orders.AsNoTracking().Where(x => x.OrgId == Org);
+        var leadsQ = db.Leads.AsNoTracking().Where(x => x.OrgId == Org);
+        var quotesQ = db.Quotations.AsNoTracking().Where(x => x.OrgId == Org);
+
+        if (!string.IsNullOrWhiteSpace(dealer))
+        {
+            var d = dealer.Trim().ToUpperInvariant();
+            ordersQ = ordersQ.Where(x => x.DealerCode == d);
+            leadsQ = leadsQ.Where(x => x.DealerCode == d);
+            quotesQ = quotesQ.Where(x => x.DealerCode == d);
+        }
+        if (from.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt >= from.Value);
+        if (to.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt <= to.Value);
+
+        var orders = await ordersQ.ToListAsync(ct);
+        var leads = await leadsQ.ToListAsync(ct);
+        var quotes = await quotesQ.ToListAsync(ct);
+        var masters = await db.MasterModels.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var dealers = await db.MasterDealers.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var reps = await db.MasterSalesReps.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var deposits = await db.Payments.AsNoTracking().Where(x => x.OrgId == Org && x.Kind != "Refund").ToListAsync(ct);
+
+        decimal EstimateCost(SalesOrder o)
+        {
+            var m = masters.FirstOrDefault(mm => o.Model.Contains(mm.ModelName, StringComparison.OrdinalIgnoreCase)
+                || o.Model.Contains(mm.ModelCode, StringComparison.OrdinalIgnoreCase));
+            return m is not null ? m.CostPrice : Math.Round(o.ListPrice * 0.82m, 0);
+        }
+
+        // Exclude Draft & Cancelled from recognized revenue!
+        var deliveredOrders = orders.Where(o => o.Status is SalesStatus.Delivered or SalesStatus.Closed).ToList();
+        var activeOrders = orders.Where(o => o.Status is not (SalesStatus.Draft or SalesStatus.Cancelled)).ToList();
+
+        var netRevenue = deliveredOrders.Sum(o => o.NetPrice);
+        var bookedRevenue = activeOrders.Sum(o => o.NetPrice);
+        var recognizedOrders = deliveredOrders.Count > 0 ? deliveredOrders : activeOrders;
+        var recRev = recognizedOrders.Sum(o => o.NetPrice);
+        var recExVat = recognizedOrders.Sum(o => o.NetPrice / (1m + (o.VatRate > 0 ? o.VatRate : 10m) / 100m));
+        var recCost = recognizedOrders.Sum(EstimateCost);
+        var grossProfit = Math.Round(recExVat - recCost, 0);
+        var grossMarginPct = recExVat > 0 ? Math.Round(grossProfit / recExVat * 100m, 2) : 0m;
+        var aov = deliveredOrders.Count > 0 ? Math.Round(netRevenue / deliveredOrders.Count, 0) : 0m;
+
+        var arOrders = orders.Where(o => o.Status != SalesStatus.Cancelled && o.NetPrice > o.Paid).ToList();
+        var totalAr = arOrders.Sum(o => o.NetPrice - o.Paid);
+        var pendingQuotes = quotes.Count(q => q.Status == QuotationStatus.PendingApproval);
+
+        var summary = new SalesBiSummaryDto(
+            netRevenue,
+            bookedRevenue,
+            grossProfit,
+            grossMarginPct,
+            aov,
+            activeOrders.Count,
+            deliveredOrders.Count,
+            pendingQuotes,
+            deposits.Sum(p => p.Amount),
+            totalAr
+        );
+
+        // Funnel
+        int totalLeads = Math.Max(1, leads.Count);
+        int contacted = leads.Count(l => l.Status is LeadStatus.Contacted or LeadStatus.Qualified or LeadStatus.Quoted or LeadStatus.Converted);
+        int qualified = leads.Count(l => l.Status is LeadStatus.Qualified or LeadStatus.Quoted or LeadStatus.Converted);
+        int quoted = leads.Count(l => l.Status is LeadStatus.Quoted or LeadStatus.Converted);
+        int converted = leads.Count(l => l.Status == LeadStatus.Converted);
+        int lost = leads.Count(l => l.Status == LeadStatus.Lost);
+
+        var stages = new List<FunnelStageDto>
+        {
+            new("New", "Tiếp nhận Lead", leads.Count, 100m),
+            new("Contacted", "Đã liên hệ", contacted, Math.Round(contacted * 100m / totalLeads, 1)),
+            new("Qualified", "Đủ điều kiện (Qualified)", qualified, Math.Round(qualified * 100m / totalLeads, 1)),
+            new("Quoted", "Đã lập Báo giá", quoted, Math.Round(quoted * 100m / totalLeads, 1)),
+            new("Converted", "Chốt Hợp đồng", converted, Math.Round(converted * 100m / totalLeads, 1)),
+            new("Lost", "Mất khách (Lost)", lost, Math.Round(lost * 100m / totalLeads, 1))
+        };
+        var sentOrMoreQuotes = Math.Max(1, quotes.Count(q => q.Status is QuotationStatus.Sent or QuotationStatus.Accepted or QuotationStatus.Converted or QuotationStatus.Approved));
+        var convertedQuotes = quotes.Count(q => q.Status == QuotationStatus.Converted);
+        var lostReasons = leads.Where(l => l.Status == LeadStatus.Lost)
+            .GroupBy(l => string.IsNullOrWhiteSpace(l.LostReasonCode) ? "POSTPONED" : l.LostReasonCode!)
+            .Select(g => new LostReasonDto(g.Key, g.Count()))
+            .OrderByDescending(x => x.Count).ToList();
+
+        var funnel = new BiFunnelDto(
+            stages,
+            Math.Round(quoted * 100m / totalLeads, 1),
+            Math.Round(convertedQuotes * 100m / sentOrMoreQuotes, 1),
+            Math.Round(converted * 100m / totalLeads, 1),
+            lostReasons
+        );
+
+        // By Dealer
+        var byDealer = activeOrders.GroupBy(o => string.IsNullOrWhiteSpace(o.DealerCode) ? "VN001" : o.DealerCode)
+            .Select(g =>
+            {
+                var dInfo = dealers.FirstOrDefault(x => x.DealerCode.Equals(g.Key, StringComparison.OrdinalIgnoreCase));
+                var rev = g.Sum(x => x.NetPrice);
+                var exVat = g.Sum(x => x.NetPrice / (1m + (x.VatRate > 0 ? x.VatRate : 10m) / 100m));
+                var cost = g.Sum(EstimateCost);
+                var gp = Math.Round(exVat - cost, 0);
+                var gm = exVat > 0 ? Math.Round(gp / exVat * 100m, 2) : 0m;
+                return new DealerMarginDto(
+                    g.Key,
+                    dInfo?.DealerName ?? g.Key,
+                    dInfo?.ChannelType ?? g.First().Channel,
+                    g.Count(),
+                    g.Count(x => x.Status is SalesStatus.Delivered or SalesStatus.Closed),
+                    rev,
+                    cost,
+                    gp,
+                    gm,
+                    dInfo?.CreditLimit ?? 0m,
+                    dInfo?.CurrentReceivable ?? 0m
+                );
+            })
+            .OrderByDescending(x => x.NetRevenue)
+            .ToList();
+
+        // By Model
+        var byModel = activeOrders.GroupBy(o => o.Model)
+            .Select(g =>
+            {
+                var rev = g.Sum(x => x.NetPrice);
+                var exVat = g.Sum(x => x.NetPrice / (1m + (x.VatRate > 0 ? x.VatRate : 10m) / 100m));
+                var cost = g.Sum(EstimateCost);
+                var gp = Math.Round(exVat - cost, 0);
+                var gm = exVat > 0 ? Math.Round(gp / exVat * 100m, 2) : 0m;
+                var avgDisc = g.Average(x => x.ListPrice > 0 ? x.Discount / x.ListPrice * 100m : 0m);
+                return new ModelMarginDto(g.Key, g.Count(), rev, Math.Round(avgDisc, 2), gp, gm);
+            })
+            .OrderByDescending(x => x.NetRevenue)
+            .ToList();
+
+        // By Sales Rep
+        var byRep = reps.Select(r =>
+        {
+            var repOrders = activeOrders.Where(o => string.Equals(o.SalesConsultant, r.FullName, StringComparison.OrdinalIgnoreCase)).ToList();
+            var rev = repOrders.Sum(o => o.NetPrice);
+            var qPct = r.MonthlyRevenueQuota > 0 ? Math.Round(rev / r.MonthlyRevenueQuota * 100m, 1) : 0m;
+            var rate = qPct >= 100m ? r.BaseCommissionRate + r.AcceleratorBonusRate : r.BaseCommissionRate;
+            var comm = Math.Round(rev * (rate / 100m), 0);
+            return new RepMarginDto(r.StaffCode, r.FullName, r.DealerCode, r.Title, r.CommissionTier, r.MonthlyUnitQuota, repOrders.Count, rev, comm, qPct);
+        }).OrderByDescending(x => x.Revenue).ToList();
+
+        // AR Aging
+        var today = DateTime.Now;
+        var arItems = arOrders.Select(o =>
+        {
+            var days = Math.Max(0, (int)(today - o.CreatedAt).TotalDays);
+            var bucket = days <= 7 ? "0-7 ngày" : days <= 15 ? "8-15 ngày" : days <= 30 ? "16-30 ngày" : ">30 ngày";
+            return new ArAgingItemDto(o.Code, o.CustomerName, o.Phone, o.DealerCode, o.Model, o.NetPrice, o.Paid, o.NetPrice - o.Paid, days, bucket, o.Status.ToString());
+        }).OrderByDescending(x => x.Outstanding).ToList();
+
+        var bucketOrder = new[] { "0-7 ngày", "8-15 ngày", "16-30 ngày", ">30 ngày" };
+        var arBuckets = bucketOrder.Select(b =>
+        {
+            var list = arItems.Where(x => x.Bucket == b).ToList();
+            return new ArAgingBucketDto(b, list.Count, list.Sum(x => x.Outstanding));
+        }).ToList();
+
+        // Discount Approval Audit
+        var discountAudit = quotes.Where(q => q.RequiresApproval || q.DiscountPercent > 5m)
+            .OrderByDescending(q => q.DiscountPercent)
+            .Select(q => new DiscountAuditItemDto(
+                q.QuoteNo, q.CustomerName, q.DealerCode, q.SalesConsultant, q.Model,
+                q.ListPrice, q.Discount + q.PromoAmount, q.DiscountPercent, q.Status.ToString(),
+                q.ApprovedBy, q.RejectionReason, q.CreatedAt
+            )).ToList();
+
+        return new SalesBiReportDto(summary, funnel, byDealer, byModel, byRep, arBuckets, arItems, discountAudit);
+    }
+}

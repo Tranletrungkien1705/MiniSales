@@ -17,7 +17,9 @@ public record CreateDeliveryOrderDto(
 
 public record CompleteDeliveryOrderDto(
     string? HandoverNote,
-    DateTime? ActualDeliveredAt
+    DateTime? ActualDeliveredAt,
+    int OdoKm = 10,
+    int KeyCount = 2
 );
 
 public record CancelDeliveryOrderDto(
@@ -27,9 +29,10 @@ public record CancelDeliveryOrderDto(
 public interface IDeliveryOrderService
 {
     Task<object> CreateAsync(CreateDeliveryOrderDto dto);
-    Task<object> ListAsync(string? status, string? dealer, string? orderCode);
+    Task<object> ListAsync(string? status, string? dealer, string? orderCode, int page = 1, int pageSize = 500);
     Task<object?> DetailAsync(string doNo);
     Task<object?> ApproveAsync(string doNo);
+    Task<object?> DispatchAsync(string doNo);
     Task<object?> CompleteAsync(string doNo, CompleteDeliveryOrderDto dto);
     Task<object?> CancelAsync(string doNo, string? reason);
     Task<object> StatsAsync();
@@ -38,6 +41,15 @@ public interface IDeliveryOrderService
 public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant) : IDeliveryOrderService
 {
     private Guid Org => tenant.OrgId;
+
+    private void AddAudit(string code, string action, string? fromSt, string? toSt, string detail)
+    {
+        db.AuditLogs.Add(new AuditLog
+        {
+            OrgId = Org, EntityType = "DeliveryOrder", EntityCode = code, Action = action,
+            FromStatus = fromSt, ToStatus = toSt, Actor = "logistics", Detail = detail, CreatedAt = DateTime.Now
+        });
+    }
 
     public async Task<object> CreateAsync(CreateDeliveryOrderDto dto)
     {
@@ -55,23 +67,26 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (order is null)
             throw new InvalidOperationException($"Không tìm thấy hợp đồng bán xe mã '{dto.OrderCode}'.");
 
-        if (order.Status == SalesStatus.Cancelled)
-            throw new InvalidOperationException("Hợp đồng đã bị hủy — không thể lập lệnh giao xe.");
+        if (order.Status is SalesStatus.Cancelled or SalesStatus.Closed)
+            throw new InvalidOperationException("Hợp đồng đã đóng/hủy — không thể lập lệnh giao xe.");
         if (order.Status == SalesStatus.Delivered)
             throw new InvalidOperationException("Hợp đồng đã hoàn thành giao xe trước đó.");
-        if (order.Status == SalesStatus.Draft)
+        if (order.Status is SalesStatus.Draft or SalesStatus.Signed)
             throw new InvalidOperationException("Hợp đồng chưa đặt cọc hoặc thanh toán — không thể lập lệnh giao xe.");
         if (string.IsNullOrWhiteSpace(order.Vin))
             throw new InvalidOperationException("Hợp đồng chưa được gán số khung VIN — không thể lập lệnh giao xe.");
 
-        // Kiểm tra xem đã có lệnh giao đang mở cho hợp đồng này chưa
+        var masterVin = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == order.Vin);
+        if (masterVin is not null && masterVin.PdiStatus == "Failed")
+            throw new InvalidOperationException($"Xe số khung {order.Vin} chưa đạt kiểm định PDI — không thể lập lệnh xuất kho.");
+
         var hasActive = await db.DeliveryOrders.AnyAsync(x =>
             x.OrgId == Org && x.OrderId == order.Id &&
-            (x.Status == DeliveryOrderStatus.Pending || x.Status == DeliveryOrderStatus.Approved));
+            (x.Status == DeliveryOrderStatus.Pending || x.Status == DeliveryOrderStatus.Approved || x.Status == DeliveryOrderStatus.InTransit));
         if (hasActive)
             throw new InvalidOperationException($"Hợp đồng {order.Code} đã có lệnh giao xe đang chờ xử lý.");
 
-        var doNo = "DO" + DateTime.Now.ToString("yyMMddHHmmss");
+        var doNo = CodeGen.Next("DO");
         var item = new DeliveryOrder
         {
             OrgId = Org,
@@ -88,6 +103,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             DeliveryAddress = dto.DeliveryAddress.Trim(),
             TransporterName = dto.TransporterName?.Trim(),
             PlateNo = dto.PlateNo?.Trim().ToUpperInvariant(),
+            PdiPassed = masterVin?.PdiStatus != "Failed",
             DeliveryExpectedDate = dto.DeliveryExpectedDate,
             Status = DeliveryOrderStatus.Pending,
             Remark = dto.Remark?.Trim(),
@@ -95,6 +111,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         };
 
         db.DeliveryOrders.Add(item);
+        AddAudit(doNo, "Create", null, item.Status.ToString(), $"Lập lệnh giao xe cho HĐ {order.Code}, VIN {order.Vin}");
         await db.SaveChangesAsync();
 
         return new
@@ -111,7 +128,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         };
     }
 
-    public async Task<object> ListAsync(string? status, string? dealer, string? orderCode)
+    public async Task<object> ListAsync(string? status, string? dealer, string? orderCode, int page = 1, int pageSize = 500)
     {
         var q = db.DeliveryOrders.Where(x => x.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<DeliveryOrderStatus>(status, true, out var st))
@@ -124,7 +141,11 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             q = q.Where(x => x.OrderCode == code);
         }
 
-        var items = await q.OrderByDescending(x => x.Id).Take(500).Select(x => new
+        var totalCount = await q.CountAsync();
+        var size = Math.Clamp(pageSize, 1, 500);
+        var pg = Math.Max(1, page);
+
+        var items = await q.OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
         {
             x.DeliveryOrderNo,
             x.OrderCode,
@@ -138,14 +159,18 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             x.DeliveryAddress,
             x.TransporterName,
             x.PlateNo,
+            x.PdiPassed,
+            x.OdoKm,
+            x.KeyCount,
             status = x.Status.ToString(),
             x.DeliveryExpectedDate,
             x.DeliveredAt,
             x.CreatedAt,
-            x.ApprovedAt
+            x.ApprovedAt,
+            x.DispatchedAt
         }).ToListAsync();
 
-        return new { count = items.Count, items };
+        return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }
 
     private async Task<DeliveryOrder?> GetByNo(string doNo)
@@ -175,6 +200,9 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             item.DeliveryAddress,
             item.TransporterName,
             item.PlateNo,
+            item.PdiPassed,
+            item.OdoKm,
+            item.KeyCount,
             item.DeliveryExpectedDate,
             item.DeliveredAt,
             status = item.Status.ToString(),
@@ -182,6 +210,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             item.HandoverNote,
             item.CreatedAt,
             item.ApprovedAt,
+            item.DispatchedAt,
             item.CancelledAt,
             orderInfo = order is null ? null : new
             {
@@ -201,8 +230,10 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (item.Status != DeliveryOrderStatus.Pending)
             throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} không ở trạng thái Chờ duyệt (hiện tại: {item.Status}).");
 
+        var prev = item.Status.ToString();
         item.Status = DeliveryOrderStatus.Approved;
         item.ApprovedAt = DateTime.Now;
+        AddAudit(item.DeliveryOrderNo, "Approve", prev, item.Status.ToString(), "Duyệt xuất kho lệnh giao xe");
         await db.SaveChangesAsync();
 
         return new
@@ -214,31 +245,69 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         };
     }
 
-    public async Task<object?> CompleteAsync(string doNo, CompleteDeliveryOrderDto dto)
+    public async Task<object?> DispatchAsync(string doNo)
     {
         var item = await GetByNo(doNo);
         if (item is null) return null;
 
         if (item.Status != DeliveryOrderStatus.Approved)
-            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải được Duyệt (Approved) trước khi bàn giao xe (hiện tại: {item.Status}).");
+            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải ở trạng thái Đã duyệt (Approved) mới có thể xuất bãi.");
+
+        var prev = item.Status.ToString();
+        item.Status = DeliveryOrderStatus.InTransit;
+        item.DispatchedAt = DateTime.Now;
+
+        if (!string.IsNullOrWhiteSpace(item.Vin))
+        {
+            var mv = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == item.Vin);
+            if (mv != null) mv.UnitStatus = "InDelivery";
+        }
+
+        AddAudit(item.DeliveryOrderNo, "Dispatch", prev, item.Status.ToString(), "Xuất bãi vận chuyển xe");
+        await db.SaveChangesAsync();
+
+        return new
+        {
+            item.DeliveryOrderNo,
+            item.OrderCode,
+            status = item.Status.ToString(),
+            item.DispatchedAt
+        };
+    }
+
+    public async Task<object?> CompleteAsync(string doNo, CompleteDeliveryOrderDto dto)
+    {
+        var item = await GetByNo(doNo);
+        if (item is null) return null;
+
+        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit))
+            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải được Duyệt (Approved) hoặc Đang vận chuyển (InTransit) trước khi bàn giao xe (hiện tại: {item.Status}).");
 
         var order = await db.Orders.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == item.OrderId);
         if (order is null)
             throw new InvalidOperationException("Không tìm thấy hợp đồng bán xe liên kết.");
 
-        // Kiểm tra hoàn thành nghĩa vụ tài chính trước khi xuất bàn giao xe theo chuẩn DMS.Sales
         if (order.Status != SalesStatus.Paid && order.Paid < order.NetPrice)
             throw new InvalidOperationException($"Hợp đồng {order.Code} chưa thanh toán đủ (đã nộp {order.Paid:N0}/{order.NetPrice:N0} đ) — chưa đủ điều kiện xuất kho bàn giao xe.");
 
         var deliveredTime = dto.ActualDeliveredAt ?? DateTime.Now;
+        var prev = item.Status.ToString();
         item.Status = DeliveryOrderStatus.Delivered;
         item.DeliveredAt = deliveredTime;
-        item.HandoverNote = dto.HandoverNote?.Trim();
+        item.OdoKm = dto.OdoKm;
+        item.KeyCount = dto.KeyCount;
+        item.HandoverNote = string.IsNullOrWhiteSpace(dto.HandoverNote) ? "Đã bàn giao xe và hồ sơ" : dto.HandoverNote.Trim();
 
-        // Đồng bộ cập nhật hoàn tất Hợp đồng bán xe
         order.Status = SalesStatus.Delivered;
         order.DeliveredAt = deliveredTime;
 
+        if (!string.IsNullOrWhiteSpace(order.Vin))
+        {
+            var mv = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == order.Vin);
+            if (mv != null) mv.UnitStatus = "Sold";
+        }
+
+        AddAudit(item.DeliveryOrderNo, "Complete", prev, item.Status.ToString(), $"Bàn giao thành công cho HĐ {order.Code} (ODO {item.OdoKm} km)");
         await db.SaveChangesAsync();
 
         return new
@@ -263,6 +332,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (item.Status == DeliveryOrderStatus.Cancelled)
             throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} đã bị hủy trước đó.");
 
+        var prev = item.Status.ToString();
         item.Status = DeliveryOrderStatus.Cancelled;
         item.CancelledAt = DateTime.Now;
         if (!string.IsNullOrWhiteSpace(reason))
@@ -270,6 +340,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
                 ? $"[Hủy: {reason.Trim()}]"
                 : $"{item.Remark} [Hủy: {reason.Trim()}]";
 
+        AddAudit(item.DeliveryOrderNo, "Cancel", prev, item.Status.ToString(), reason ?? "Hủy lệnh giao xe");
         await db.SaveChangesAsync();
 
         return new
@@ -289,6 +360,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             total = await q.CountAsync(),
             pending = await q.CountAsync(x => x.Status == DeliveryOrderStatus.Pending),
             approved = await q.CountAsync(x => x.Status == DeliveryOrderStatus.Approved),
+            inTransit = await q.CountAsync(x => x.Status == DeliveryOrderStatus.InTransit),
             delivered = await q.CountAsync(x => x.Status == DeliveryOrderStatus.Delivered),
             cancelled = await q.CountAsync(x => x.Status == DeliveryOrderStatus.Cancelled)
         };

@@ -10,22 +10,31 @@ public static class Seeder
     {
         await db.Database.EnsureCreatedAsync();
 
-        // Đảm bảo các bảng mở rộng tồn tại trên SQLite hoặc Postgres đã tạo từ trước
         if (db.Database.IsSqlite())
         {
             var sqls = new[]
             {
-                "CREATE TABLE IF NOT EXISTS DeliveryOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DeliveryOrderNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, DealerCode TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Vin TEXT, Model TEXT NOT NULL, RecipientName TEXT NOT NULL, RecipientPhone TEXT NOT NULL, DeliveryAddress TEXT NOT NULL, TransporterName TEXT, PlateNo TEXT, DeliveryExpectedDate TEXT, DeliveredAt TEXT, Status INTEGER NOT NULL, Remark TEXT, HandoverNote TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT, CancelledAt TEXT)",
+                "CREATE TABLE IF NOT EXISTS DeliveryOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DeliveryOrderNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, DealerCode TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Vin TEXT, Model TEXT NOT NULL, RecipientName TEXT NOT NULL, RecipientPhone TEXT NOT NULL, DeliveryAddress TEXT NOT NULL, TransporterName TEXT, PlateNo TEXT, PdiPassed INTEGER NOT NULL DEFAULT 1, OdoKm INTEGER NOT NULL DEFAULT 0, KeyCount INTEGER NOT NULL DEFAULT 2, DeliveryExpectedDate TEXT, DeliveredAt TEXT, Status INTEGER NOT NULL, Remark TEXT, HandoverNote TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT, DispatchedAt TEXT, CancelledAt TEXT)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeliveryOrders_OrgId_DeliveryOrderNo ON DeliveryOrders(OrgId, DeliveryOrderNo)",
                 "CREATE TABLE IF NOT EXISTS DealerOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, OrderNo TEXT NOT NULL, DealerCode TEXT NOT NULL, DealerName TEXT NOT NULL, OrderType INTEGER NOT NULL, OrderMonth TEXT NOT NULL, SalesPolicyCode TEXT, Status INTEGER NOT NULL, TotalQuantity INTEGER NOT NULL, TotalAmount REAL NOT NULL, Remark TEXT, RejectReason TEXT, CreatedAt TEXT NOT NULL, Approved1At TEXT, Approved2At TEXT, CancelledAt TEXT)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_DealerOrders_OrgId_OrderNo ON DealerOrders(OrgId, OrderNo)",
                 "CREATE TABLE IF NOT EXISTS DealerOrderItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrderId INTEGER NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, RequestedQuantity INTEGER NOT NULL, ApprovedQuantity INTEGER NOT NULL, UnitPrice REAL NOT NULL, TotalAmount REAL NOT NULL, Remark TEXT, FOREIGN KEY(OrderId) REFERENCES DealerOrders(Id) ON DELETE CASCADE)",
-                "CREATE TABLE IF NOT EXISTS Leads (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT, InterestedModel TEXT NOT NULL, DealerCode TEXT NOT NULL, Source TEXT NOT NULL, SalesConsultant TEXT, Status INTEGER NOT NULL, Note TEXT, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS Leads (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT, InterestedModel TEXT NOT NULL, DealerCode TEXT NOT NULL, Source TEXT NOT NULL, SalesConsultant TEXT, Status INTEGER NOT NULL, LostReasonCode TEXT, Note TEXT, FirstContactedAt TEXT, QualifiedAt TEXT, CreatedAt TEXT NOT NULL)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_Leads_OrgId_Code ON Leads(OrgId, Code)",
-                "CREATE TABLE IF NOT EXISTS Quotations (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, QuoteNo TEXT NOT NULL, LeadCode TEXT, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, DealerCode TEXT NOT NULL, ListPrice REAL NOT NULL, Discount REAL NOT NULL, PromoAmount REAL NOT NULL, TotalPrice REAL NOT NULL, Status INTEGER NOT NULL, ValidUntil TEXT NOT NULL, Note TEXT, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS Quotations (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, QuoteNo TEXT NOT NULL, LeadCode TEXT, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, DealerCode TEXT NOT NULL, SalesConsultant TEXT, ListPrice REAL NOT NULL, Discount REAL NOT NULL, PromoAmount REAL NOT NULL, TotalPrice REAL NOT NULL, DiscountPercent REAL NOT NULL DEFAULT 0, RequiresApproval INTEGER NOT NULL DEFAULT 0, ApprovedBy TEXT, ApprovedAt TEXT, RejectionReason TEXT, Status INTEGER NOT NULL, ValidUntil TEXT NOT NULL, Note TEXT, CreatedAt TEXT NOT NULL)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_Quotations_OrgId_QuoteNo ON Quotations(OrgId, QuoteNo)",
-                "CREATE TABLE IF NOT EXISTS Invoices (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, InvoiceNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, TaxCode TEXT, Address TEXT, Model TEXT NOT NULL, Vin TEXT, Subtotal REAL NOT NULL, VatAmount REAL NOT NULL, TotalAmount REAL NOT NULL, Status INTEGER NOT NULL, IssuedAt TEXT NOT NULL)",
-                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Invoices_OrgId_InvoiceNo ON Invoices(OrgId, InvoiceNo)"
+                "CREATE TABLE IF NOT EXISTS QuotationItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, QuotationId INTEGER NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, Quantity INTEGER NOT NULL DEFAULT 1, UnitPrice REAL NOT NULL, DiscountAmount REAL NOT NULL DEFAULT 0, PromoAmount REAL NOT NULL DEFAULT 0, LineTotal REAL NOT NULL, Note TEXT, FOREIGN KEY(QuotationId) REFERENCES Quotations(Id) ON DELETE CASCADE)",
+                "CREATE TABLE IF NOT EXISTS Contracts (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, ContractNo TEXT NOT NULL, QuoteNo TEXT, OrderCode TEXT, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, TaxCode TEXT, DealerCode TEXT NOT NULL, SalesConsultant TEXT, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, ListPrice REAL NOT NULL, Discount REAL NOT NULL, TotalValue REAL NOT NULL, DepositRequired REAL NOT NULL, Status INTEGER NOT NULL, Note TEXT, ApprovedBy TEXT, CreatedAt TEXT NOT NULL, SignedAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Contracts_OrgId_ContractNo ON Contracts(OrgId, ContractNo)",
+                "CREATE TABLE IF NOT EXISTS Invoices (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, InvoiceNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, TaxCode TEXT, Address TEXT, Model TEXT NOT NULL, Vin TEXT, VatRate REAL NOT NULL DEFAULT 10, Subtotal REAL NOT NULL, VatAmount REAL NOT NULL, TotalAmount REAL NOT NULL, TemplateCode TEXT NOT NULL DEFAULT '1', SeriesCode TEXT NOT NULL DEFAULT 'C26TAA', AmountInWords TEXT, XmlContent TEXT, IsSignedXml INTEGER NOT NULL DEFAULT 0, CqtCode TEXT, LookupUrl TEXT, CancelReason TEXT, Status INTEGER NOT NULL, IssuedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_Invoices_OrgId_InvoiceNo ON Invoices(OrgId, InvoiceNo)",
+                "CREATE TABLE IF NOT EXISTS AuditLogs (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, EntityType TEXT NOT NULL, EntityCode TEXT NOT NULL, Action TEXT NOT NULL, FromStatus TEXT, ToStatus TEXT, Actor TEXT NOT NULL, Detail TEXT, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterCustomers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, CustomerType TEXT NOT NULL, FullName TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT, IdentityNo TEXT, TaxCode TEXT, CompanyName TEXT, Province TEXT NOT NULL, Address TEXT, Tier TEXT NOT NULL, CreditLimit REAL NOT NULL, CurrentDebt REAL NOT NULL, MarketingConsent INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterModels (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, ModelCode TEXT NOT NULL, ModelName TEXT NOT NULL, SpecCode TEXT NOT NULL, VariantName TEXT NOT NULL, Segment TEXT NOT NULL, FuelType TEXT NOT NULL, Transmission TEXT NOT NULL, ModelYear INTEGER NOT NULL, BaseListPrice REAL NOT NULL, FloorPrice REAL NOT NULL, CostPrice REAL NOT NULL, DefaultVatRate REAL NOT NULL, RegistrationFeeRate REAL NOT NULL, WarrantyMonths INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterDealers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DealerCode TEXT NOT NULL, DealerName TEXT NOT NULL, ChannelType TEXT NOT NULL, Region TEXT NOT NULL, Tier TEXT NOT NULL, TaxCode TEXT, Hotline TEXT, ManagerName TEXT, Address TEXT, CreditLimit REAL NOT NULL, CurrentReceivable REAL NOT NULL, MinDepositPercent REAL NOT NULL, IsCreditBlocked INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterSalesReps (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, StaffCode TEXT NOT NULL, FullName TEXT NOT NULL, Email TEXT NOT NULL, Phone TEXT NOT NULL, DealerCode TEXT NOT NULL, Title TEXT NOT NULL, CommissionTier TEXT NOT NULL, BaseCommissionRate REAL NOT NULL, AcceleratorBonusRate REAL NOT NULL, MonthlyUnitQuota INTEGER NOT NULL, MonthlyRevenueQuota REAL NOT NULL, MaxDiscountPercent REAL NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterPriceRules (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, RuleCode TEXT NOT NULL, RuleName TEXT NOT NULL, PolicyCode TEXT NOT NULL, ModelCode TEXT NOT NULL, ChannelType TEXT NOT NULL, RetailListPrice REAL NOT NULL, WholesalePrice REAL NOT NULL, MaxRepDiscountPercent REAL NOT NULL, MaxManagerDiscountPercent REAL NOT NULL, MinDepositPercent REAL NOT NULL, EffectiveFrom TEXT NOT NULL, EffectiveTo TEXT NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterVinUnits (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Vin TEXT NOT NULL, EngineNo TEXT, ModelCode TEXT NOT NULL, ModelName TEXT NOT NULL, ColorName TEXT NOT NULL, WarehouseName TEXT NOT NULL, ManufactureYear INTEGER NOT NULL, UnitStatus TEXT NOT NULL, PdiStatus TEXT NOT NULL, ReservedOrderCode TEXT, CostPrice REAL NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)"
             };
             foreach (var sql in sqls)
             {
@@ -37,9 +46,62 @@ public static class Seeder
         {
             var pgSqls = new[]
             {
-                "CREATE TABLE IF NOT EXISTS public.\"Leads\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Email\" text NULL, \"InterestedModel\" text NOT NULL DEFAULT '', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Source\" text NOT NULL DEFAULT 'Showroom', \"SalesConsultant\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-                "CREATE TABLE IF NOT EXISTS public.\"Quotations\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"QuoteNo\" text NOT NULL DEFAULT '', \"LeadCode\" text NULL, \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"ListPrice\" numeric NOT NULL DEFAULT 0, \"Discount\" numeric NOT NULL DEFAULT 0, \"PromoAmount\" numeric NOT NULL DEFAULT 0, \"TotalPrice\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"ValidUntil\" timestamp NOT NULL DEFAULT now(), \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-                "CREATE TABLE IF NOT EXISTS public.\"Invoices\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"InvoiceNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"Address\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"Vin\" text NULL, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"TotalAmount\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"IssuedAt\" timestamp NOT NULL DEFAULT now())"
+                // Existing tables + safe ADD COLUMN IF NOT EXISTS for production Neon DB upgrades
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"Channel\" text NOT NULL DEFAULT 'Showroom'",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"SalesConsultant\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ContractNo\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"QuotationNo\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"VatRate\" numeric NOT NULL DEFAULT 10",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ForfeitFee\" numeric NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"RefundAmount\" numeric NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CancelReason\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"SignedAt\" timestamp NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ClosedAt\" timestamp NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CancelledAt\" timestamp NULL",
+
+                "ALTER TABLE public.\"Payments\" ADD COLUMN IF NOT EXISTS \"MethodCode\" text NOT NULL DEFAULT 'BankTransfer'",
+                "ALTER TABLE public.\"Payments\" ADD COLUMN IF NOT EXISTS \"VerificationStatus\" text NOT NULL DEFAULT 'Verified'",
+                "ALTER TABLE public.\"Payments\" ADD COLUMN IF NOT EXISTS \"Notes\" text NULL",
+
+                "ALTER TABLE public.\"DeliveryOrders\" ADD COLUMN IF NOT EXISTS \"PdiPassed\" boolean NOT NULL DEFAULT true",
+                "ALTER TABLE public.\"DeliveryOrders\" ADD COLUMN IF NOT EXISTS \"OdoKm\" integer NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"DeliveryOrders\" ADD COLUMN IF NOT EXISTS \"KeyCount\" integer NOT NULL DEFAULT 2",
+                "ALTER TABLE public.\"DeliveryOrders\" ADD COLUMN IF NOT EXISTS \"DispatchedAt\" timestamp NULL",
+
+                "CREATE TABLE IF NOT EXISTS public.\"Leads\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Email\" text NULL, \"InterestedModel\" text NOT NULL DEFAULT '', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Source\" text NOT NULL DEFAULT 'Showroom', \"SalesConsultant\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"LostReasonCode\" text NULL, \"Note\" text NULL, \"FirstContactedAt\" timestamp NULL, \"QualifiedAt\" timestamp NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "ALTER TABLE public.\"Leads\" ADD COLUMN IF NOT EXISTS \"LostReasonCode\" text NULL",
+                "ALTER TABLE public.\"Leads\" ADD COLUMN IF NOT EXISTS \"FirstContactedAt\" timestamp NULL",
+                "ALTER TABLE public.\"Leads\" ADD COLUMN IF NOT EXISTS \"QualifiedAt\" timestamp NULL",
+
+                "CREATE TABLE IF NOT EXISTS public.\"Quotations\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"QuoteNo\" text NOT NULL DEFAULT '', \"LeadCode\" text NULL, \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"SalesConsultant\" text NULL, \"ListPrice\" numeric NOT NULL DEFAULT 0, \"Discount\" numeric NOT NULL DEFAULT 0, \"PromoAmount\" numeric NOT NULL DEFAULT 0, \"TotalPrice\" numeric NOT NULL DEFAULT 0, \"DiscountPercent\" numeric NOT NULL DEFAULT 0, \"RequiresApproval\" boolean NOT NULL DEFAULT false, \"ApprovedBy\" text NULL, \"ApprovedAt\" timestamp NULL, \"RejectionReason\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"ValidUntil\" timestamp NOT NULL DEFAULT now(), \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"SalesConsultant\" text NULL",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"DiscountPercent\" numeric NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"RequiresApproval\" boolean NOT NULL DEFAULT false",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"ApprovedBy\" text NULL",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"ApprovedAt\" timestamp NULL",
+                "ALTER TABLE public.\"Quotations\" ADD COLUMN IF NOT EXISTS \"RejectionReason\" text NULL",
+
+                "CREATE TABLE IF NOT EXISTS public.\"QuotationItems\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"QuotationId\" bigint NOT NULL, \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"Quantity\" integer NOT NULL DEFAULT 1, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"DiscountAmount\" numeric NOT NULL DEFAULT 0, \"PromoAmount\" numeric NOT NULL DEFAULT 0, \"LineTotal\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL)",
+                "CREATE TABLE IF NOT EXISTS public.\"Contracts\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ContractNo\" text NOT NULL DEFAULT '', \"QuoteNo\" text NULL, \"OrderCode\" text NULL, \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"SalesConsultant\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"ListPrice\" numeric NOT NULL DEFAULT 0, \"Discount\" numeric NOT NULL DEFAULT 0, \"TotalValue\" numeric NOT NULL DEFAULT 0, \"DepositRequired\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"Note\" text NULL, \"ApprovedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"SignedAt\" timestamp NULL)",
+
+                "CREATE TABLE IF NOT EXISTS public.\"Invoices\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"InvoiceNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"Address\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"Vin\" text NULL, \"VatRate\" numeric NOT NULL DEFAULT 10, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"TotalAmount\" numeric NOT NULL DEFAULT 0, \"TemplateCode\" text NOT NULL DEFAULT '1', \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA', \"AmountInWords\" text NULL, \"XmlContent\" text NULL, \"IsSignedXml\" boolean NOT NULL DEFAULT false, \"CqtCode\" text NULL, \"LookupUrl\" text NULL, \"CancelReason\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"IssuedAt\" timestamp NOT NULL DEFAULT now())",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"VatRate\" numeric NOT NULL DEFAULT 10",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"TemplateCode\" text NOT NULL DEFAULT '1'",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA'",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"AmountInWords\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"XmlContent\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"IsSignedXml\" boolean NOT NULL DEFAULT false",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"CqtCode\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"LookupUrl\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"CancelReason\" text NULL",
+
+                "CREATE TABLE IF NOT EXISTS public.\"AuditLogs\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"EntityType\" text NOT NULL DEFAULT '', \"EntityCode\" text NOT NULL DEFAULT '', \"Action\" text NOT NULL DEFAULT '', \"FromStatus\" text NULL, \"ToStatus\" text NULL, \"Actor\" text NOT NULL DEFAULT 'system', \"Detail\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterCustomers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL DEFAULT '', \"CustomerType\" text NOT NULL DEFAULT 'Individual', \"FullName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Email\" text NULL, \"IdentityNo\" text NULL, \"TaxCode\" text NULL, \"CompanyName\" text NULL, \"Province\" text NOT NULL DEFAULT 'Hà Nội', \"Address\" text NULL, \"Tier\" text NOT NULL DEFAULT 'Standard', \"CreditLimit\" numeric NOT NULL DEFAULT 0, \"CurrentDebt\" numeric NOT NULL DEFAULT 0, \"MarketingConsent\" boolean NOT NULL DEFAULT true, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterModels\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ModelCode\" text NOT NULL DEFAULT '', \"ModelName\" text NOT NULL DEFAULT '', \"SpecCode\" text NOT NULL DEFAULT '', \"VariantName\" text NOT NULL DEFAULT '', \"Segment\" text NOT NULL DEFAULT 'SUV', \"FuelType\" text NOT NULL DEFAULT 'Gasoline', \"Transmission\" text NOT NULL DEFAULT 'AT', \"ModelYear\" integer NOT NULL DEFAULT 2026, \"BaseListPrice\" numeric NOT NULL DEFAULT 0, \"FloorPrice\" numeric NOT NULL DEFAULT 0, \"CostPrice\" numeric NOT NULL DEFAULT 0, \"DefaultVatRate\" numeric NOT NULL DEFAULT 10, \"RegistrationFeeRate\" numeric NOT NULL DEFAULT 10, \"WarrantyMonths\" integer NOT NULL DEFAULT 60, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterDealers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"DealerCode\" text NOT NULL DEFAULT '', \"DealerName\" text NOT NULL DEFAULT '', \"ChannelType\" text NOT NULL DEFAULT 'Showroom', \"Region\" text NOT NULL DEFAULT 'North', \"Tier\" text NOT NULL DEFAULT '3S', \"TaxCode\" text NULL, \"Hotline\" text NULL, \"ManagerName\" text NULL, \"Address\" text NULL, \"CreditLimit\" numeric NOT NULL DEFAULT 0, \"CurrentReceivable\" numeric NOT NULL DEFAULT 0, \"MinDepositPercent\" numeric NOT NULL DEFAULT 10, \"IsCreditBlocked\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterSalesReps\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"StaffCode\" text NOT NULL DEFAULT '', \"FullName\" text NOT NULL DEFAULT '', \"Email\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Title\" text NOT NULL DEFAULT 'TVBH', \"CommissionTier\" text NOT NULL DEFAULT 'Tier1_Standard', \"BaseCommissionRate\" numeric NOT NULL DEFAULT 1.2, \"AcceleratorBonusRate\" numeric NOT NULL DEFAULT 0.5, \"MonthlyUnitQuota\" integer NOT NULL DEFAULT 6, \"MonthlyRevenueQuota\" numeric NOT NULL DEFAULT 5000000000, \"MaxDiscountPercent\" numeric NOT NULL DEFAULT 5, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterPriceRules\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"RuleCode\" text NOT NULL DEFAULT '', \"RuleName\" text NOT NULL DEFAULT '', \"PolicyCode\" text NOT NULL DEFAULT 'STANDARD', \"ModelCode\" text NOT NULL DEFAULT '', \"ChannelType\" text NOT NULL DEFAULT 'Showroom', \"RetailListPrice\" numeric NOT NULL DEFAULT 0, \"WholesalePrice\" numeric NOT NULL DEFAULT 0, \"MaxRepDiscountPercent\" numeric NOT NULL DEFAULT 5, \"MaxManagerDiscountPercent\" numeric NOT NULL DEFAULT 10, \"MinDepositPercent\" numeric NOT NULL DEFAULT 10, \"EffectiveFrom\" timestamp NOT NULL DEFAULT now(), \"EffectiveTo\" timestamp NOT NULL DEFAULT now(), \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterVinUnits\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Vin\" text NOT NULL DEFAULT '', \"EngineNo\" text NULL, \"ModelCode\" text NOT NULL DEFAULT '', \"ModelName\" text NOT NULL DEFAULT '', \"ColorName\" text NOT NULL DEFAULT 'Trắng', \"WarehouseName\" text NOT NULL DEFAULT 'Kho Trung tâm Hà Nội', \"ManufactureYear\" integer NOT NULL DEFAULT 2026, \"UnitStatus\" text NOT NULL DEFAULT 'Available', \"PdiStatus\" text NOT NULL DEFAULT 'Passed', \"ReservedOrderCode\" text NULL, \"CostPrice\" numeric NOT NULL DEFAULT 0, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())"
             };
             foreach (var sql in pgSqls)
             {
@@ -53,7 +115,141 @@ public static class Seeder
             db.Orgs.Add(new Org { Id = orgId, Name = "Showroom Hyundai Đông Đô", ApiKey = "demo-sales" });
         await db.SaveChangesAsync();
 
+        await SeedMastersAsync(db, orgId);
         await SeedRichEnterpriseDataAsync(db);
+    }
+
+    private static async Task SeedMastersAsync(AppDbContext db, Guid orgId)
+    {
+        var now = DateTime.Now;
+
+        // 1. MasterDealers (10 Dealers & Omnichannel Hubs)
+        var dealers = new[]
+        {
+            new MasterDealer { OrgId = orgId, DealerCode = "VN001", DealerName = "Hyundai Đông Đô (Flagship 3S)", ChannelType = "Showroom", Region = "North", Tier = "3S", TaxCode = "0101234567", Hotline = "024-3768-9999", ManagerName = "Nguyễn Hoàng Nam", Address = "11 Hoàng Cầu, Đống Đa, Hà Nội", CreditLimit = 25_000_000_000m, CurrentReceivable = 6_750_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN002", DealerName = "Hyundai Nam Trung (Cầu Giấy 3S)", ChannelType = "Showroom", Region = "North", Tier = "3S", TaxCode = "0102345678", Hotline = "024-3795-8888", ManagerName = "Trần Minh Tuấn", Address = "99 Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội", CreditLimit = 20_000_000_000m, CurrentReceivable = 4_200_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN003", DealerName = "Hyundai Giải Phóng (3S)", ChannelType = "Showroom", Region = "North", Tier = "3S", TaxCode = "0103456789", Hotline = "024-3864-7777", ManagerName = "Lê Quang Vinh", Address = "510 Ngọc Hồi, Thanh Trì, Hà Nội", CreditLimit = 18_000_000_000m, CurrentReceivable = 3_756_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN004", DealerName = "Hyundai Hải Phòng (Cảng 3S)", ChannelType = "Showroom", Region = "North", Tier = "3S", TaxCode = "0201122334", Hotline = "0225-374-6666", ManagerName = "Phạm Đức Anh", Address = "742 Nguyễn Văn Linh, Lê Chân, Hải Phòng", CreditLimit = 15_000_000_000m, CurrentReceivable = 5_970_000_000m, MinDepositPercent = 12m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN005", DealerName = "Hyundai Bình Dương (3S)", ChannelType = "Showroom", Region = "South", Tier = "3S", TaxCode = "3701122334", Hotline = "0274-382-5555", ManagerName = "Võ Thanh Tùng", Address = "48A Đại lộ Bình Dương, Thuận An", CreditLimit = 18_000_000_000m, CurrentReceivable = 2_400_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN006", DealerName = "Hyundai Đà Nẵng (Miền Trung)", ChannelType = "Showroom", Region = "Central", Tier = "3S", TaxCode = "0401122334", Hotline = "0236-365-4444", ManagerName = "Đặng Ngọc Sơn", Address = "158 Duy Tân, Hải Châu, Đà Nẵng", CreditLimit = 14_000_000_000m, CurrentReceivable = 2_938_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN007", DealerName = "Hyundai Cần Thơ (ĐBSCL)", ChannelType = "Showroom", Region = "South", Tier = "2S", TaxCode = "1801122334", Hotline = "0292-376-3333", ManagerName = "Huỳnh Minh Khang", Address = "91 Cách Mạng Tháng 8, Cần Thơ", CreditLimit = 10_000_000_000m, CurrentReceivable = 1_200_000_000m, MinDepositPercent = 12m },
+            new MasterDealer { OrgId = orgId, DealerCode = "VN008", DealerName = "Hyundai Quảng Ninh (Đông Bắc)", ChannelType = "Showroom", Region = "North", Tier = "2S", TaxCode = "5701122334", Hotline = "0203-381-2222", ManagerName = "Bùi Văn Hải", Address = "Km103 QL18, Hạ Long, Quảng Ninh", CreditLimit = 12_000_000_000m, CurrentReceivable = 2_738_000_000m, MinDepositPercent = 10m },
+            new MasterDealer { OrgId = orgId, DealerCode = "OMNI-HN", DealerName = "Kênh Omnichannel Miền Bắc (Web/TikTok)", ChannelType = "Marketplace", Region = "North", Tier = "Hub", TaxCode = "0109988111", Hotline = "1900-6688", ManagerName = "Nguyễn Thu Hà", Address = "Hub Số hóa, Cầu Giấy, Hà Nội", CreditLimit = 30_000_000_000m, CurrentReceivable = 1_800_000_000m, MinDepositPercent = 5m },
+            new MasterDealer { OrgId = orgId, DealerCode = "OMNI-HCM", DealerName = "Kênh Omnichannel Miền Nam (Web/Shopee)", ChannelType = "Website", Region = "South", Tier = "Hub", TaxCode = "0309988222", Hotline = "1900-6699", ManagerName = "Trần Bảo Châu", Address = "Hub Số hóa, Thủ Đức, TP.HCM", CreditLimit = 30_000_000_000m, CurrentReceivable = 1_439_000_000m, MinDepositPercent = 5m }
+        };
+        foreach (var d in dealers)
+        {
+            if (!await db.MasterDealers.AnyAsync(x => x.OrgId == orgId && x.DealerCode == d.DealerCode))
+                db.MasterDealers.Add(d);
+        }
+
+        // 2. MasterModels (12 Vehicle Models & Specs)
+        var models = new[]
+        {
+            new MasterModel { OrgId = orgId, ModelCode = "SANTAFE", ModelName = "Santa Fe 2.5 HTRAC", SpecCode = "SF25-PRE", VariantName = "Calligraphy 2.5 Turbo HTRAC", Segment = "SUV", FuelType = "Gasoline", Transmission = "8DCT", ModelYear = 2026, BaseListPrice = 1_365_000_000m, FloorPrice = 1_280_000_000m, CostPrice = 1_110_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 12m },
+            new MasterModel { OrgId = orgId, ModelCode = "SANTAFE-HEV", ModelName = "Santa Fe Hybrid", SpecCode = "SF-HEV", VariantName = "1.6 Turbo Hybrid HTRAC", Segment = "SUV", FuelType = "Hybrid", Transmission = "6AT", ModelYear = 2026, BaseListPrice = 1_369_000_000m, FloorPrice = 1_295_000_000m, CostPrice = 1_140_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 12m },
+            new MasterModel { OrgId = orgId, ModelCode = "SANTAFE-EXC", ModelName = "Santa Fe Exclusive", SpecCode = "SF-EXC", VariantName = "2.5 Exclusive 7 chỗ", Segment = "SUV", FuelType = "Gasoline", Transmission = "8AT", ModelYear = 2026, BaseListPrice = 1_069_000_000m, FloorPrice = 1_010_000_000m, CostPrice = 890_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 12m },
+            new MasterModel { OrgId = orgId, ModelCode = "TUCSON", ModelName = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", VariantName = "2.0 Xăng Đặc Biệt", Segment = "SUV", FuelType = "Gasoline", Transmission = "6AT", ModelYear = 2026, BaseListPrice = 939_000_000m, FloorPrice = 885_000_000m, CostPrice = 770_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "TUCSON-TUR", ModelName = "Tucson 1.6 Turbo", SpecCode = "TUC-TUR", VariantName = "1.6 T-GDi HTRAC", Segment = "SUV", FuelType = "Gasoline", Transmission = "7DCT", ModelYear = 2026, BaseListPrice = 1_019_000_000m, FloorPrice = 955_000_000m, CostPrice = 835_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "CRETA", ModelName = "Creta 1.5 Cao Cấp", SpecCode = "CRE-PRE", VariantName = "1.5 Smartstream Cao Cấp", Segment = "SUV", FuelType = "Gasoline", Transmission = "IVT", ModelYear = 2026, BaseListPrice = 740_000_000m, FloorPrice = 695_000_000m, CostPrice = 610_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "CRETA-SPE", ModelName = "Creta 1.5 Đặc Biệt", SpecCode = "CRE-SPE", VariantName = "1.5 Smartstream Đặc Biệt", Segment = "SUV", FuelType = "Gasoline", Transmission = "IVT", ModelYear = 2026, BaseListPrice = 699_000_000m, FloorPrice = 655_000_000m, CostPrice = 575_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "ACCENT", ModelName = "Accent 1.5 AT Cao Cấp", SpecCode = "ACC-PRE", VariantName = "1.5 Smartstream IVT Cao Cấp", Segment = "Sedan", FuelType = "Gasoline", Transmission = "IVT", ModelYear = 2026, BaseListPrice = 569_000_000m, FloorPrice = 535_000_000m, CostPrice = 470_000_000m, DefaultVatRate = 8m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "ACCENT-AT", ModelName = "Accent 1.5 AT", SpecCode = "ACC-AT", VariantName = "1.5 Smartstream AT Tiêu chuẩn", Segment = "Sedan", FuelType = "Gasoline", Transmission = "IVT", ModelYear = 2026, BaseListPrice = 529_000_000m, FloorPrice = 495_000_000m, CostPrice = 435_000_000m, DefaultVatRate = 8m, RegistrationFeeRate = 10m },
+            new MasterModel { OrgId = orgId, ModelCode = "IONIQ5", ModelName = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", VariantName = "EV 72.6 kWh Long Range", Segment = "EV", FuelType = "EV", Transmission = "Single-Speed", ModelYear = 2026, BaseListPrice = 1_450_000_000m, FloorPrice = 1_360_000_000m, CostPrice = 1_190_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 0m },
+            new MasterModel { OrgId = orgId, ModelCode = "PALISADE", ModelName = "Palisade 2.2D Exclusive", SpecCode = "PAL-EXC", VariantName = "2.2 CRDi HTRAC 7 chỗ", Segment = "SUV", FuelType = "Diesel", Transmission = "8AT", ModelYear = 2026, BaseListPrice = 1_469_000_000m, FloorPrice = 1_390_000_000m, CostPrice = 1_210_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 12m },
+            new MasterModel { OrgId = orgId, ModelCode = "CUSTIN", ModelName = "Custin 2.0T Cao Cấp", SpecCode = "CUS-PRE", VariantName = "MPV 2.0 Turbo 7 chỗ", Segment = "MPV", FuelType = "Gasoline", Transmission = "8AT", ModelYear = 2026, BaseListPrice = 999_000_000m, FloorPrice = 940_000_000m, CostPrice = 825_000_000m, DefaultVatRate = 10m, RegistrationFeeRate = 10m }
+        };
+        foreach (var m in models)
+        {
+            if (!await db.MasterModels.AnyAsync(x => x.OrgId == orgId && x.SpecCode == m.SpecCode))
+                db.MasterModels.Add(m);
+        }
+
+        // 3. MasterSalesReps (8 Sales Consultants & Managers)
+        var reps = new[]
+        {
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-001", FullName = "Phạm Văn Hải", Email = "hai.pv@minisales.local", Phone = "0901112201", DealerCode = "VN001", Title = "SalesManager", CommissionTier = "Tier3_Elite", BaseCommissionRate = 1.6m, AcceleratorBonusRate = 0.8m, MonthlyUnitQuota = 8, MonthlyRevenueQuota = 8_000_000_000m, MaxDiscountPercent = 10m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-002", FullName = "Lê Thu Thảo", Email = "thao.lt@minisales.local", Phone = "0901112202", DealerCode = "VN001", Title = "TeamLead", CommissionTier = "Tier2_Senior", BaseCommissionRate = 1.4m, AcceleratorBonusRate = 0.6m, MonthlyUnitQuota = 6, MonthlyRevenueQuota = 5_500_000_000m, MaxDiscountPercent = 8m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-003", FullName = "Nguyễn Đức Mạnh", Email = "manh.nd@minisales.local", Phone = "0901112203", DealerCode = "VN002", Title = "TeamLead", CommissionTier = "Tier2_Senior", BaseCommissionRate = 1.4m, AcceleratorBonusRate = 0.6m, MonthlyUnitQuota = 6, MonthlyRevenueQuota = 5_800_000_000m, MaxDiscountPercent = 8m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-004", FullName = "Trần Bảo Ngọc", Email = "ngoc.tb@minisales.local", Phone = "0901112204", DealerCode = "VN001", Title = "TVBH", CommissionTier = "Tier1_Standard", BaseCommissionRate = 1.2m, AcceleratorBonusRate = 0.4m, MonthlyUnitQuota = 5, MonthlyRevenueQuota = 4_200_000_000m, MaxDiscountPercent = 5m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-005", FullName = "Vũ Quang Huy", Email = "huy.vq@minisales.local", Phone = "0901112205", DealerCode = "VN002", Title = "TVBH", CommissionTier = "Tier1_Standard", BaseCommissionRate = 1.2m, AcceleratorBonusRate = 0.4m, MonthlyUnitQuota = 5, MonthlyRevenueQuota = 4_500_000_000m, MaxDiscountPercent = 5m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-006", FullName = "Đặng Minh Khôi", Email = "khoi.dm@minisales.local", Phone = "0901112206", DealerCode = "VN003", Title = "B2B_AM", CommissionTier = "Tier3_Elite", BaseCommissionRate = 1.5m, AcceleratorBonusRate = 0.7m, MonthlyUnitQuota = 10, MonthlyRevenueQuota = 10_000_000_000m, MaxDiscountPercent = 10m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-007", FullName = "Nguyễn Thu Hà", Email = "ha.nt@minisales.local", Phone = "0901112207", DealerCode = "OMNI-HN", Title = "TeamLead", CommissionTier = "Tier2_Senior", BaseCommissionRate = 1.3m, AcceleratorBonusRate = 0.5m, MonthlyUnitQuota = 7, MonthlyRevenueQuota = 6_000_000_000m, MaxDiscountPercent = 6m },
+            new MasterSalesRep { OrgId = orgId, StaffCode = "TVBH-008", FullName = "Trần Bảo Châu", Email = "chau.tb@minisales.local", Phone = "0901112208", DealerCode = "OMNI-HCM", Title = "TVBH", CommissionTier = "Tier2_Senior", BaseCommissionRate = 1.3m, AcceleratorBonusRate = 0.5m, MonthlyUnitQuota = 7, MonthlyRevenueQuota = 6_500_000_000m, MaxDiscountPercent = 6m }
+        };
+        foreach (var r in reps)
+        {
+            if (!await db.MasterSalesReps.AnyAsync(x => x.OrgId == orgId && x.StaffCode == r.StaffCode))
+                db.MasterSalesReps.Add(r);
+        }
+
+        // 4. MasterCustomers (12 B2C & B2B Fleet Customers)
+        var customers = new[]
+        {
+            new MasterCustomer { OrgId = orgId, Code = "KH-260001", CustomerType = "Corporate", FullName = "Công ty CP Vận tải An Phát", Phone = "0988123456", Email = "ketoan@anphatlog.vn", TaxCode = "0101122334", CompanyName = "Công ty CP Vận tải An Phát", Province = "Hà Nội", Address = "Long Biên, Hà Nội", Tier = "Fleet", CreditLimit = 5_000_000_000m, CurrentDebt = 0m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260002", CustomerType = "Individual", FullName = "Nguyễn Văn Hùng", Phone = "0912345678", Email = "hung.nv@gmail.com", IdentityNo = "001089012345", TaxCode = "0108992211", Province = "Hà Nội", Address = "Cầu Giấy, Hà Nội", Tier = "Gold" },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260003", CustomerType = "Individual", FullName = "Lê Thị Mai", Phone = "0909876543", Email = "mai.le@vnpt.vn", IdentityNo = "001192045678", Province = "Hà Nội", Address = "Đống Đa, Hà Nội", Tier = "Silver", CurrentDebt = 670_000_000m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260004", CustomerType = "Individual", FullName = "Trần Minh Quân", Phone = "0904123789", Email = "quan.tm@gmail.com", IdentityNo = "001090056789", Province = "Hà Nội", Address = "Thanh Xuân, Hà Nội", Tier = "Standard", CurrentDebt = 814_000_000m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260005", CustomerType = "Individual", FullName = "Phạm Ngọc Long", Phone = "0977112299", Email = "long.pn@fpt.vn", IdentityNo = "001088033445", TaxCode = "0109123456", Province = "Hà Nội", Address = "Đống Đa, Hà Nội", Tier = "VIP" },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260006", CustomerType = "Corporate", FullName = "Công ty TNHH Công nghệ Xanh", Phone = "0913889977", Email = "procurement@xanh.vn", TaxCode = "0107766554", CompanyName = "Công ty TNHH Công nghệ Xanh", Province = "Hà Nội", Address = "KCN Hòa Lạc, Hà Nội", Tier = "Fleet", CreditLimit = 3_000_000_000m, CurrentDebt = 1_210_000_000m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260007", CustomerType = "Individual", FullName = "Vũ Hoàng Anh", Phone = "0936114477", Email = "anh.vh@techcorp.vn", IdentityNo = "001091077889", TaxCode = "0102233445", Province = "Hà Nội", Address = "Bắc Từ Liêm, Hà Nội", Tier = "VIP" },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260008", CustomerType = "Corporate", FullName = "Công ty CP Dịch vụ Du lịch Phương Nam", Phone = "02838229900", Email = "fleet@phuongnamtravel.vn", TaxCode = "0309988776", CompanyName = "Công ty CP Dịch vụ Du lịch Phương Nam", Province = "TP.HCM", Address = "Quận 7, TP.HCM", Tier = "Fleet", CreditLimit = 8_000_000_000m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260009", CustomerType = "Individual", FullName = "Ngô Bảo Trâm", Phone = "0906228833", Email = "tram.nb@evn.vn", IdentityNo = "079194011223", TaxCode = "0105432198", Province = "TP.HCM", Address = "Quận 7, TP.HCM", Tier = "VIP" },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260010", CustomerType = "Individual", FullName = "Nguyễn Hoàng Minh", Phone = "0909334455", Email = "minh.nh@gmail.com", IdentityNo = "079091066778", TaxCode = "0308877665", Province = "TP.HCM", Address = "TP Thủ Đức, TP.HCM", Tier = "Gold" },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260011", CustomerType = "Corporate", FullName = "Công ty TNHH Thương mại & Kho vận Bắc Việt", Phone = "02437788990", Email = "ops@bacvietlog.vn", TaxCode = "2300998877", CompanyName = "Công ty TNHH Thương mại & Kho vận Bắc Việt", Province = "Bắc Ninh", Address = "KCN VSIP Bắc Ninh", Tier = "Fleet", CreditLimit = 4_000_000_000m, CurrentDebt = 480_000_000m },
+            new MasterCustomer { OrgId = orgId, Code = "KH-260012", CustomerType = "Individual", FullName = "Lê Vũ Thành Đạt", Phone = "0917665544", Email = "dat.lvt@gmail.com", IdentityNo = "001095088990", TaxCode = "0103344556", Province = "Hà Nội", Address = "Tây Hồ, Hà Nội", Tier = "Gold" }
+        };
+        foreach (var c in customers)
+        {
+            if (!await db.MasterCustomers.AnyAsync(x => x.OrgId == orgId && x.Code == c.Code))
+                db.MasterCustomers.Add(c);
+        }
+
+        // 5. MasterPriceRules (8 Price Lists & Discount Approval Rules)
+        var priceRules = new[]
+        {
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-SF25-STD", RuleName = "Bảng giá niêm yết Santa Fe 2.5 HTRAC", PolicyCode = "STANDARD", ModelCode = "SANTAFE", ChannelType = "Showroom", RetailListPrice = 1_365_000_000m, WholesalePrice = 1_240_000_000m, MaxRepDiscountPercent = 4m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 10m, EffectiveFrom = now.AddDays(-60), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-TUC-STD", RuleName = "Bảng giá niêm yết Tucson 2.0 Đặc Biệt", PolicyCode = "STANDARD", ModelCode = "TUCSON", ChannelType = "Showroom", RetailListPrice = 939_000_000m, WholesalePrice = 855_000_000m, MaxRepDiscountPercent = 5m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 10m, EffectiveFrom = now.AddDays(-60), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-CRE-STD", RuleName = "Bảng giá niêm yết Creta 1.5 Cao Cấp", PolicyCode = "STANDARD", ModelCode = "CRETA", ChannelType = "Showroom", RetailListPrice = 740_000_000m, WholesalePrice = 672_000_000m, MaxRepDiscountPercent = 5m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 10m, EffectiveFrom = now.AddDays(-60), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-ACC-OMNI", RuleName = "Giá ưu đãi Accent 1.5 AT Omnichannel", PolicyCode = "OMNI-B2C", ModelCode = "ACCENT", ChannelType = "Marketplace", RetailListPrice = 569_000_000m, WholesalePrice = 518_000_000m, MaxRepDiscountPercent = 4m, MaxManagerDiscountPercent = 8m, MinDepositPercent = 5m, EffectiveFrom = now.AddDays(-30), EffectiveTo = now.AddDays(120) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-IQ5-FLEET", RuleName = "Chính sách Lô B2B IONIQ 5 Prestige", PolicyCode = "FLEET", ModelCode = "IONIQ5", ChannelType = "B2B_Fleet", RetailListPrice = 1_450_000_000m, WholesalePrice = 1_310_000_000m, MaxRepDiscountPercent = 6m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 15m, EffectiveFrom = now.AddDays(-45), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-PAL-CSC", RuleName = "Chính sách Kế hoạch Đại lý Palisade", PolicyCode = "CSC", ModelCode = "PALISADE", ChannelType = "Showroom", RetailListPrice = 1_469_000_000m, WholesalePrice = 1_340_000_000m, MaxRepDiscountPercent = 4m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 10m, EffectiveFrom = now.AddDays(-45), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-CUS-FLEET", RuleName = "Chính sách Lô Du lịch Custin 2.0T", PolicyCode = "FLEET", ModelCode = "CUSTIN", ChannelType = "B2B_Fleet", RetailListPrice = 999_000_000m, WholesalePrice = 910_000_000m, MaxRepDiscountPercent = 5m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 15m, EffectiveFrom = now.AddDays(-30), EffectiveTo = now.AddDays(180) },
+            new MasterPriceRule { OrgId = orgId, RuleCode = "PR-SFHEV-STD", RuleName = "Bảng giá niêm yết Santa Fe Hybrid", PolicyCode = "STANDARD", ModelCode = "SANTAFE-HEV", ChannelType = "Showroom", RetailListPrice = 1_369_000_000m, WholesalePrice = 1_250_000_000m, MaxRepDiscountPercent = 4m, MaxManagerDiscountPercent = 10m, MinDepositPercent = 10m, EffectiveFrom = now.AddDays(-30), EffectiveTo = now.AddDays(180) }
+        };
+        foreach (var pr in priceRules)
+        {
+            if (!await db.MasterPriceRules.AnyAsync(x => x.OrgId == orgId && x.RuleCode == pr.RuleCode))
+                db.MasterPriceRules.Add(pr);
+        }
+
+        // 6. MasterVinUnits (16 VIN Units in Stock + Allocated)
+        var vins = new[]
+        {
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHE281BBSA129841", EngineNo = "G4KN-129841", ModelCode = "SANTAFE", ModelName = "Santa Fe 2.5 HTRAC", ColorName = "Trắng Ngọc Trai", WarehouseName = "Kho KCN Gián Khẩu", UnitStatus = "Reserved", PdiStatus = "Passed", ReservedOrderCode = "SO2603010001", CostPrice = 1_110_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHE281BBSA987654", EngineNo = "G4NA-987654", ModelCode = "TUCSON", ModelName = "Tucson 2.0 AT", ColorName = "Đen Phantom", WarehouseName = "Kho Cầu Giấy HN", UnitStatus = "Sold", PdiStatus = "Passed", ReservedOrderCode = "SO2602150002", CostPrice = 770_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHE281BBSA334455", EngineNo = "G4FL-334455", ModelCode = "CRETA", ModelName = "Creta 1.5 Cao Cấp", ColorName = "Đỏ Đô", WarehouseName = "Kho Đông Đô HN", UnitStatus = "Reserved", PdiStatus = "Passed", ReservedOrderCode = "SO2603200003", CostPrice = 610_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHJ3815BPU019922", EngineNo = "G4NM-019922", ModelCode = "TUCSON", ModelName = "Tucson 2.0 Đặc Biệt", ColorName = "Trắng", WarehouseName = "Kho Đông Đô HN", UnitStatus = "Reserved", PdiStatus = "Passed", ReservedOrderCode = "SO2603200004", CostPrice = 770_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHKN81AFPU089215", EngineNo = "EM16-089215", ModelCode = "IONIQ5", ModelName = "IONIQ 5 Prestige", ColorName = "Xám Titan", WarehouseName = "Kho Trung tâm HN", UnitStatus = "Reserved", PdiStatus = "Passed", ReservedOrderCode = "SO2603200006", CostPrice = 1_190_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHS3811DRU771002", EngineNo = "G4FT-771002", ModelCode = "SANTAFE-HEV", ModelName = "Santa Fe Hybrid", ColorName = "Xám", WarehouseName = "Kho Cầu Giấy HN", UnitStatus = "InDelivery", PdiStatus = "Passed", ReservedOrderCode = "SO2603200007", CostPrice = 1_140_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHS26VIN00000101", EngineNo = "G4KN-260101", ModelCode = "SANTAFE", ModelName = "Santa Fe 2.5 HTRAC", ColorName = "Trắng Ngọc Trai", WarehouseName = "Kho Trung tâm HN", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 1_110_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHS26VIN00000102", EngineNo = "G4KN-260102", ModelCode = "SANTAFE-HEV", ModelName = "Santa Fe Hybrid", ColorName = "Xanh Rừng", WarehouseName = "Kho Trung tâm HN", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 1_140_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHT26VIN00000201", EngineNo = "G4NM-260201", ModelCode = "TUCSON", ModelName = "Tucson 2.0 Đặc Biệt", ColorName = "Bạc", WarehouseName = "Kho KCN Gián Khẩu", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 770_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHT26VIN00000202", EngineNo = "G4FP-260202", ModelCode = "TUCSON-TUR", ModelName = "Tucson 1.6 Turbo", ColorName = "Đỏ", WarehouseName = "Kho Cảng Hải Phòng", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 835_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHC26VIN00000301", EngineNo = "G4FL-260301", ModelCode = "CRETA", ModelName = "Creta 1.5 Cao Cấp", ColorName = "Trắng", WarehouseName = "Kho Đông Đô HN", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 610_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHA26VIN00000401", EngineNo = "G4FL-260401", ModelCode = "ACCENT", ModelName = "Accent 1.5 AT Cao Cấp", ColorName = "Bạc", WarehouseName = "Kho Trung tâm HN", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 470_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHI26VIN00000501", EngineNo = "EM16-260501", ModelCode = "IONIQ5", ModelName = "IONIQ 5 Prestige", ColorName = "Trắng Mờ", WarehouseName = "Kho Thủ Đức HCM", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 1_190_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHI26VIN00000502", EngineNo = "EM16-260502", ModelCode = "IONIQ5", ModelName = "IONIQ 5 Exclusive", ColorName = "Xanh Dương", WarehouseName = "Kho Trung tâm HN", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 1_080_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHP26VIN00000601", EngineNo = "D4HB-260601", ModelCode = "PALISADE", ModelName = "Palisade 2.2D Exclusive", ColorName = "Đen", WarehouseName = "Kho Thủ Đức HCM", UnitStatus = "Available", PdiStatus = "Pending", CostPrice = 1_210_000_000m },
+            new MasterVinUnit { OrgId = orgId, Vin = "KMHU26VIN00000701", EngineNo = "G4KL-260701", ModelCode = "CUSTIN", ModelName = "Custin 2.0T Cao Cấp", ColorName = "Xám", WarehouseName = "Kho Thủ Đức HCM", UnitStatus = "Available", PdiStatus = "Passed", CostPrice = 825_000_000m }
+        };
+        foreach (var v in vins)
+        {
+            if (!await db.MasterVinUnits.AnyAsync(x => x.OrgId == orgId && x.Vin == v.Vin))
+                db.MasterVinUnits.Add(v);
+        }
+
+        await db.SaveChangesAsync();
     }
 
     public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
@@ -64,26 +260,26 @@ public static class Seeder
         // 1. Backfill 20 Hợp đồng bán hàng (Automotive Dealership + B2B Fleet & Omnichannel) idempotent theo Code
         var seedOrders = new[]
         {
-            new SalesOrder { OrgId = orgId, Code = "SO2603010001", CustomerName = "Công ty CP Vận tải An Phát", Phone = "0988123456", Vin = "KMHE281BBSA129841", Model = "Santa Fe 2.5 HTRAC", DealerCode = "VN001", ListPrice = 1350000000m, Discount = 30000000m, NetPrice = 1320000000m, Paid = 1320000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5) },
-            new SalesOrder { OrgId = orgId, Code = "SO2602150002", CustomerName = "Nguyễn Văn Hùng", Phone = "0912345678", Vin = "KMHE281BBSA987654", Model = "Tucson 2.0 AT", DealerCode = "VN002", ListPrice = 950000000m, Discount = 10000000m, NetPrice = 940000000m, Paid = 940000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-15), DeliveredAt = now.AddDays(-10) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200003", CustomerName = "Lê Thị Mai", Phone = "0909876543", Vin = "KMHE281BBSA334455", Model = "Creta 1.5 Cao Cấp", DealerCode = "VN001", ListPrice = 740000000m, Discount = 20000000m, NetPrice = 720000000m, Paid = 50000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200004", CustomerName = "Trần Minh Quân", Phone = "0904123789", Vin = "KMHJ3815BPU019922", Model = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", ListPrice = 939000000m, Discount = 25000000m, NetPrice = 914000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-3) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200005", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Vin = "KMHC741ABRU048102", Model = "Accent 1.5 AT Cao Cấp", DealerCode = "VN001", ListPrice = 569000000m, Discount = 15000000m, NetPrice = 554000000m, Paid = 554000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-12), DeliveredAt = now.AddDays(-7) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200006", CustomerName = "Công ty TNHH Công nghệ Xanh", Phone = "0913889977", Vin = "KMHKN81AFPU089215", Model = "IONIQ 5 Prestige", DealerCode = "VN001", ListPrice = 1450000000m, Discount = 40000000m, NetPrice = 1410000000m, Paid = 200000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-4) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200007", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Vin = "KMHS3811DRU771002", Model = "Santa Fe Hybrid", DealerCode = "VN002", ListPrice = 1369000000m, Discount = 20000000m, NetPrice = 1349000000m, Paid = 1349000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-6) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200008", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Vin = "KMHC851DFPU009811", Model = "Creta 1.5 Đặc Biệt", DealerCode = "VN001", ListPrice = 699000000m, Discount = 15000000m, NetPrice = 684000000m, Paid = 0m, Status = SalesStatus.Draft, CreatedAt = now.AddDays(-1) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200009", CustomerName = "Bùi Quốc Khánh", Phone = "0983990011", Vin = "KMHJ2813BPU882100", Model = "Tucson 1.6 Turbo", DealerCode = "VN001", ListPrice = 1019000000m, Discount = 30000000m, NetPrice = 989000000m, Paid = 989000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-18), DeliveredAt = now.AddDays(-11) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200010", CustomerName = "Nguyễn Thị Thanh Tâm", Phone = "0919443322", Vin = "KMHC741ABRU099311", Model = "Accent 1.5 AT", DealerCode = "VN002", ListPrice = 529000000m, Discount = 12000000m, NetPrice = 517000000m, Paid = 30000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200011", CustomerName = "Hoàng Đức Thịnh", Phone = "0902778899", Vin = "KMHS281ABRU661209", Model = "Santa Fe Exclusive", DealerCode = "VN001", ListPrice = 1069000000m, Discount = 20000000m, NetPrice = 1049000000m, Paid = 1049000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-20), DeliveredAt = now.AddDays(-14) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200012", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Vin = null, Model = "IONIQ 5 Exclusive", DealerCode = "VN001", ListPrice = 1300000000m, Discount = 25000000m, NetPrice = 1275000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-3) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200013", CustomerName = "Lý Văn Sơn", Phone = "0978445511", Vin = "KMHC851DFPU332018", Model = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", ListPrice = 640000000m, Discount = 18000000m, NetPrice = 622000000m, Paid = 622000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200014", CustomerName = "Đỗ Quang Huy", Phone = "0915334499", Vin = null, Model = "Accent 1.5 MT", DealerCode = "VN001", ListPrice = 439000000m, Discount = 10000000m, NetPrice = 429000000m, Paid = 0m, Status = SalesStatus.Draft, CreatedAt = now.AddHours(-16) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200015", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Vin = "KMHKN81AFPU091204", Model = "IONIQ 5 Prestige", DealerCode = "VN002", ListPrice = 1450000000m, Discount = 35000000m, NetPrice = 1415000000m, Paid = 1415000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-9), DeliveredAt = now.AddDays(-4) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603200016", CustomerName = "Trương Văn Lộc", Phone = "0933119988", Vin = null, Model = "Tucson 2.0 AT", DealerCode = "VN001", ListPrice = 845000000m, Discount = 15000000m, NetPrice = 830000000m, Paid = 0m, Status = SalesStatus.Cancelled, CreatedAt = now.AddDays(-8) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603250017", CustomerName = "Công ty CP Dịch vụ Du lịch Phương Nam", Phone = "02838229900", Vin = "KMHCUS20DRU441001", Model = "Custin 2.0T Cao Cấp (Lô B2B)", DealerCode = "VN003", ListPrice = 999000000m, Discount = 35000000m, NetPrice = 964000000m, Paid = 964000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-11), DeliveredAt = now.AddDays(-5) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603250018", CustomerName = "Nguyễn Hoàng Minh (Đơn Omnichannel Web)", Phone = "0909334455", Vin = "KMHPAL22DRU882112", Model = "Palisade 2.2D Exclusive", DealerCode = "OMNI-HCM", ListPrice = 1469000000m, Discount = 30000000m, NetPrice = 1439000000m, Paid = 1439000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-3) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603250019", CustomerName = "Công ty TNHH Thương mại & Kho vận Bắc Việt", Phone = "02437788990", Vin = "KMHSTG15DRU550901", Model = "Stargazer X 1.5 Cao Cấp", DealerCode = "VN004", ListPrice = 599000000m, Discount = 19000000m, NetPrice = 580000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2) },
-            new SalesOrder { OrgId = orgId, Code = "SO2603250020", CustomerName = "Lê Vũ Thành Đạt (Đơn TikTok Shop)", Phone = "0917665544", Vin = "KMHELA16DRU331088", Model = "Elantra 1.6 Turbo N-Line", DealerCode = "OMNI-HN", ListPrice = 799000000m, Discount = 20000000m, NetPrice = 779000000m, Paid = 779000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-7), DeliveredAt = now.AddDays(-2) }
+            new SalesOrder { OrgId = orgId, Code = "SO2603010001", CustomerName = "Công ty CP Vận tải An Phát", Phone = "0988123456", Vin = "KMHE281BBSA129841", Model = "Santa Fe 2.5 HTRAC", DealerCode = "VN001", Channel = "B2B_Fleet", SalesConsultant = "Đặng Minh Khôi", ContractNo = "HDMB26030101", QuotationNo = "BG26030113", ListPrice = 1350000000m, Discount = 30000000m, NetPrice = 1320000000m, Paid = 1320000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5), SignedAt = now.AddDays(-5) },
+            new SalesOrder { OrgId = orgId, Code = "SO2602150002", CustomerName = "Nguyễn Văn Hùng", Phone = "0912345678", Vin = "KMHE281BBSA987654", Model = "Tucson 2.0 AT", DealerCode = "VN002", Channel = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", ContractNo = "HDMB26021502", ListPrice = 950000000m, Discount = 10000000m, NetPrice = 940000000m, Paid = 940000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-15), SignedAt = now.AddDays(-15), DeliveredAt = now.AddDays(-10) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200003", CustomerName = "Lê Thị Mai", Phone = "0909876543", Vin = "KMHE281BBSA334455", Model = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Phạm Văn Hải", ContractNo = "HDMB26032003", QuotationNo = "BG26030103", ListPrice = 740000000m, Discount = 20000000m, NetPrice = 720000000m, Paid = 50000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2), SignedAt = now.AddDays(-2) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200004", CustomerName = "Trần Minh Quân", Phone = "0904123789", Vin = "KMHJ3815BPU019922", Model = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Phạm Văn Hải", ContractNo = "HDMB26032004", QuotationNo = "BG26030101", ListPrice = 939000000m, Discount = 25000000m, NetPrice = 914000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-3), SignedAt = now.AddDays(-3) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200005", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Vin = "KMHC741ABRU048102", Model = "Accent 1.5 AT Cao Cấp", DealerCode = "VN001", Channel = "Website", SalesConsultant = "Lê Thu Thảo", ContractNo = "HDMB26032005", QuotationNo = "BG26030106", VatRate = 8m, ListPrice = 569000000m, Discount = 15000000m, NetPrice = 554000000m, Paid = 554000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-12), SignedAt = now.AddDays(-12), DeliveredAt = now.AddDays(-7) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200006", CustomerName = "Công ty TNHH Công nghệ Xanh", Phone = "0913889977", Vin = "KMHKN81AFPU089215", Model = "IONIQ 5 Prestige", DealerCode = "VN001", Channel = "B2B_Fleet", SalesConsultant = "Đặng Minh Khôi", ContractNo = "HDMB26032006", ListPrice = 1450000000m, Discount = 40000000m, NetPrice = 1410000000m, Paid = 200000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-4), SignedAt = now.AddDays(-4) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200007", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Vin = "KMHS3811DRU771002", Model = "Santa Fe Hybrid", DealerCode = "VN002", Channel = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", ContractNo = "HDMB26032007", QuotationNo = "BG26030104", ListPrice = 1369000000m, Discount = 20000000m, NetPrice = 1349000000m, Paid = 1349000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-6), SignedAt = now.AddDays(-6) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200008", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Vin = "KMHC851DFPU009811", Model = "Creta 1.5 Đặc Biệt", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Trần Bảo Ngọc", ListPrice = 699000000m, Discount = 15000000m, NetPrice = 684000000m, Paid = 0m, Status = SalesStatus.Draft, CreatedAt = now.AddDays(-1) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200009", CustomerName = "Bùi Quốc Khánh", Phone = "0983990011", Vin = "KMHJ2813BPU882100", Model = "Tucson 1.6 Turbo", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Phạm Văn Hải", ListPrice = 1019000000m, Discount = 30000000m, NetPrice = 989000000m, Paid = 989000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-18), SignedAt = now.AddDays(-18), DeliveredAt = now.AddDays(-11) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200010", CustomerName = "Nguyễn Thị Thanh Tâm", Phone = "0919443322", Vin = "KMHC741ABRU099311", Model = "Accent 1.5 AT", DealerCode = "VN002", Channel = "Showroom", SalesConsultant = "Vũ Quang Huy", VatRate = 8m, ListPrice = 529000000m, Discount = 12000000m, NetPrice = 517000000m, Paid = 30000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2), SignedAt = now.AddDays(-2) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200011", CustomerName = "Hoàng Đức Thịnh", Phone = "0902778899", Vin = "KMHS281ABRU661209", Model = "Santa Fe Exclusive", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Lê Thu Thảo", ListPrice = 1069000000m, Discount = 20000000m, NetPrice = 1049000000m, Paid = 1049000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-20), SignedAt = now.AddDays(-20), DeliveredAt = now.AddDays(-14) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200012", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Vin = null, Model = "IONIQ 5 Exclusive", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Phạm Văn Hải", ListPrice = 1300000000m, Discount = 25000000m, NetPrice = 1275000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-3), SignedAt = now.AddDays(-3) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200013", CustomerName = "Lý Văn Sơn", Phone = "0978445511", Vin = "KMHC851DFPU332018", Model = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", Channel = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", ListPrice = 640000000m, Discount = 18000000m, NetPrice = 622000000m, Paid = 622000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-5), SignedAt = now.AddDays(-5) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200014", CustomerName = "Đỗ Quang Huy", Phone = "0915334499", Vin = null, Model = "Accent 1.5 MT", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Trần Bảo Ngọc", VatRate = 8m, ListPrice = 439000000m, Discount = 10000000m, NetPrice = 429000000m, Paid = 0m, Status = SalesStatus.Draft, CreatedAt = now.AddHours(-16) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200015", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Vin = "KMHKN81AFPU091204", Model = "IONIQ 5 Prestige", DealerCode = "VN002", Channel = "Website", SalesConsultant = "Nguyễn Đức Mạnh", QuotationNo = "BG26030107", ListPrice = 1450000000m, Discount = 35000000m, NetPrice = 1415000000m, Paid = 1415000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-9), SignedAt = now.AddDays(-9), DeliveredAt = now.AddDays(-4) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603200016", CustomerName = "Trương Văn Lộc", Phone = "0933119988", Vin = null, Model = "Tucson 2.0 AT", DealerCode = "VN001", Channel = "Showroom", SalesConsultant = "Trần Bảo Ngọc", ListPrice = 845000000m, Discount = 15000000m, NetPrice = 830000000m, Paid = 0m, Status = SalesStatus.Cancelled, CancelReason = "Khách đổi sang dòng xe 7 chỗ", CreatedAt = now.AddDays(-8), CancelledAt = now.AddDays(-7) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250017", CustomerName = "Công ty CP Dịch vụ Du lịch Phương Nam", Phone = "02838229900", Vin = "KMHCUS20DRU441001", Model = "Custin 2.0T Cao Cấp (Lô B2B)", DealerCode = "VN003", Channel = "B2B_Fleet", SalesConsultant = "Đặng Minh Khôi", ListPrice = 999000000m, Discount = 35000000m, NetPrice = 964000000m, Paid = 964000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-11), SignedAt = now.AddDays(-11), DeliveredAt = now.AddDays(-5) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250018", CustomerName = "Nguyễn Hoàng Minh (Đơn Omnichannel Web)", Phone = "0909334455", Vin = "KMHPAL22DRU882112", Model = "Palisade 2.2D Exclusive", DealerCode = "OMNI-HCM", Channel = "Website", SalesConsultant = "Trần Bảo Châu", ListPrice = 1469000000m, Discount = 30000000m, NetPrice = 1439000000m, Paid = 1439000000m, Status = SalesStatus.Paid, CreatedAt = now.AddDays(-3), SignedAt = now.AddDays(-3) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250019", CustomerName = "Công ty TNHH Thương mại & Kho vận Bắc Việt", Phone = "02437788990", Vin = "KMHSTG15DRU550901", Model = "Stargazer X 1.5 Cao Cấp", DealerCode = "VN004", Channel = "B2B_Fleet", SalesConsultant = "Đặng Minh Khôi", ListPrice = 599000000m, Discount = 19000000m, NetPrice = 580000000m, Paid = 100000000m, Status = SalesStatus.Deposited, CreatedAt = now.AddDays(-2), SignedAt = now.AddDays(-2) },
+            new SalesOrder { OrgId = orgId, Code = "SO2603250020", CustomerName = "Lê Vũ Thành Đạt (Đơn TikTok Shop)", Phone = "0917665544", Vin = "KMHELA16DRU331088", Model = "Elantra 1.6 Turbo N-Line", DealerCode = "OMNI-HN", Channel = "TikTok", SalesConsultant = "Nguyễn Thu Hà", ListPrice = 799000000m, Discount = 20000000m, NetPrice = 779000000m, Paid = 779000000m, Status = SalesStatus.Delivered, CreatedAt = now.AddDays(-7), SignedAt = now.AddDays(-7), DeliveredAt = now.AddDays(-2) }
         };
         foreach (var o in seedOrders)
         {
@@ -97,41 +293,41 @@ public static class Seeder
             .ToDictionaryAsync(o => o.Code, StringComparer.OrdinalIgnoreCase);
 
         // 2. Backfill Phiếu thu cọc & thanh toán (idempotent theo RefNo)
-        var paySpecs = new (string OrderCode, string Kind, decimal Amount, string RefNo, int DaysAgo)[]
+        var paySpecs = new (string OrderCode, string Kind, string Method, decimal Amount, string RefNo, int DaysAgo)[]
         {
-            ("SO2603010001", "Deposit", 200000000m, "DEP-SF-001", 5),
-            ("SO2603010001", "Payment", 1120000000m, "PAY-SF-001", 4),
-            ("SO2602150002", "Payment", 940000000m, "PAY-TU-002", 12),
-            ("SO2603200003", "Deposit", 50000000m, "DEP-CR-003", 2),
-            ("SO2603200004", "Deposit", 100000000m, "DEP-TU-004", 3),
-            ("SO2603200005", "Deposit", 50000000m, "DEP-AC-005", 12),
-            ("SO2603200005", "Payment", 504000000m, "PAY-AC-005", 9),
-            ("SO2603200006", "Deposit", 200000000m, "DEP-IQ-006", 4),
-            ("SO2603200007", "Deposit", 150000000m, "DEP-SFH-007", 6),
-            ("SO2603200007", "Payment", 1199000000m, "PAY-SFH-007", 5),
-            ("SO2603200009", "Payment", 989000000m, "PAY-TUT-009", 14),
-            ("SO2603200010", "Deposit", 30000000m, "DEP-AC-010", 2),
-            ("SO2603200011", "Payment", 1049000000m, "PAY-SFE-011", 16),
-            ("SO2603200012", "Deposit", 100000000m, "DEP-IQE-012", 3),
-            ("SO2603200013", "Payment", 622000000m, "PAY-CRS-013", 4),
-            ("SO2603200015", "Deposit", 200000000m, "DEP-IQP-015", 9),
-            ("SO2603200015", "Payment", 1215000000m, "PAY-IQP-015", 6),
-            ("SO2603250017", "Payment", 964000000m, "PAY-B2B-017", 8),
-            ("SO2603250018", "Payment", 1439000000m, "PAY-OMNI-018", 2),
-            ("SO2603250019", "Deposit", 100000000m, "DEP-B2B-019", 2),
-            ("SO2603250020", "Payment", 779000000m, "PAY-OMNI-020", 5)
+            ("SO2603010001", "Deposit", "BankTransfer", 200000000m, "DEP-SF-001", 5),
+            ("SO2603010001", "Payment", "BankTransfer", 1120000000m, "PAY-SF-001", 4),
+            ("SO2602150002", "Payment", "BankTransfer", 940000000m, "PAY-TU-002", 12),
+            ("SO2603200003", "Deposit", "VietQR", 50000000m, "DEP-CR-003", 2),
+            ("SO2603200004", "Deposit", "VietQR", 100000000m, "DEP-TU-004", 3),
+            ("SO2603200005", "Deposit", "MiniPay", 50000000m, "DEP-AC-005", 12),
+            ("SO2603200005", "Payment", "BankLoan", 504000000m, "PAY-AC-005", 9),
+            ("SO2603200006", "Deposit", "BankTransfer", 200000000m, "DEP-IQ-006", 4),
+            ("SO2603200007", "Deposit", "VietQR", 150000000m, "DEP-SFH-007", 6),
+            ("SO2603200007", "Payment", "BankTransfer", 1199000000m, "PAY-SFH-007", 5),
+            ("SO2603200009", "Payment", "BankTransfer", 989000000m, "PAY-TUT-009", 14),
+            ("SO2603200010", "Deposit", "Cash", 30000000m, "DEP-AC-010", 2),
+            ("SO2603200011", "Payment", "BankLoan", 1049000000m, "PAY-SFE-011", 16),
+            ("SO2603200012", "Deposit", "VietQR", 100000000m, "DEP-IQE-012", 3),
+            ("SO2603200013", "Payment", "BankTransfer", 622000000m, "PAY-CRS-013", 4),
+            ("SO2603200015", "Deposit", "MiniPay", 200000000m, "DEP-IQP-015", 9),
+            ("SO2603200015", "Payment", "BankTransfer", 1215000000m, "PAY-IQP-015", 6),
+            ("SO2603250017", "Payment", "BankTransfer", 964000000m, "PAY-B2B-017", 8),
+            ("SO2603250018", "Payment", "MiniPay", 1439000000m, "PAY-OMNI-018", 2),
+            ("SO2603250019", "Deposit", "BankTransfer", 100000000m, "DEP-B2B-019", 2),
+            ("SO2603250020", "Payment", "MiniPay", 779000000m, "PAY-OMNI-020", 5)
         };
         foreach (var ps in paySpecs)
         {
             if (!await db.Payments.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId && p.RefNo == ps.RefNo)
                 && allOrders.TryGetValue(ps.OrderCode, out var ord))
             {
-                db.Payments.Add(new Payment { OrgId = orgId, OrderId = ord.Id, Kind = ps.Kind, Amount = ps.Amount, RefNo = ps.RefNo, At = now.AddDays(-ps.DaysAgo) });
+                db.Payments.Add(new Payment { OrgId = orgId, OrderId = ord.Id, Kind = ps.Kind, MethodCode = ps.Method, Amount = ps.Amount, RefNo = ps.RefNo, VerificationStatus = "Verified", At = now.AddDays(-ps.DaysAgo) });
             }
         }
         await db.SaveChangesAsync();
 
-        // 3. Backfill 18 Lệnh giao xe xuất kho / B2B & Omnichannel DeliveryOrders (idempotent theo DeliveryOrderNo)
+        // 3. Backfill 18 Lệnh giao xe xuất kho
         var doSpecs = new (string DoNo, string OrderCode, string RecName, string RecPhone, string Addr, string Trans, string Plate, DeliveryOrderStatus Status, string? Remark, string? Handover)[]
         {
             ("DO2603010001", "SO2603010001", "Trần Văn An (Tài xế nhận xe)", "0912888999", "Kho vận KCN Gián Khẩu, Ninh Bình", "Đội xe Vận tải Nam Trung", "29C-888.99", DeliveryOrderStatus.Approved, "Xe đã kiểm tra PDI đạt tiêu chuẩn xuất kho", null),
@@ -164,6 +360,7 @@ public static class Seeder
                     DealerCode = ord.DealerCode, CustomerName = ord.CustomerName, Phone = ord.Phone,
                     Vin = ord.Vin, Model = ord.Model, RecipientName = ds.RecName, RecipientPhone = ds.RecPhone,
                     DeliveryAddress = ds.Addr, TransporterName = ds.Trans, PlateNo = ds.Plate,
+                    PdiPassed = true, OdoKm = ds.Status == DeliveryOrderStatus.Delivered ? 12 : 5, KeyCount = 2,
                     DeliveryExpectedDate = now.AddDays(1), Status = ds.Status,
                     Remark = ds.Remark, HandoverNote = ds.Handover,
                     CreatedAt = now.AddDays(-3),
@@ -175,7 +372,7 @@ public static class Seeder
         }
         await db.SaveChangesAsync();
 
-        // 4. Backfill 18 Đơn đặt hàng xe Đại lý & Phân phối B2B/Omnichannel (DealerOrders) idempotent theo OrderNo
+        // 4. Backfill 18 Đơn đặt hàng xe Đại lý
         var dealerSpecs = new (string OrderNo, string DealerCode, string DealerName, DealerOrderType Type, string Month, string Policy, DealerOrderStatus Status, string Remark, string? Reject, int DaysAgo, (string Model, string Spec, string Color, int Req, int App, decimal Price)[] Items)[]
         {
             ("ORD2603010001", "VN001", "Hyundai Đông Đô", DealerOrderType.Plan, "2026-03", "CSC", DealerOrderStatus.Approved2, "Đơn đặt xe kế hoạch tháng 3 - Miền Bắc", null, 10,
@@ -238,27 +435,27 @@ public static class Seeder
         }
         await db.SaveChangesAsync();
 
-        // 5. Backfill 18 Khách hàng tiềm năng (Leads) idempotent theo Code
+        // 5. Backfill 18 Khách hàng tiềm năng (Leads)
         var seedLeads = new[]
         {
-            new SalesLead { OrgId = orgId, Code = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Email = "quan.tm@gmail.com", InterestedModel = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đã lái thử bản Đặc biệt, quan tâm màu Trắng", CreatedAt = now.AddDays(-6) },
+            new SalesLead { OrgId = orgId, Code = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Email = "quan.tm@gmail.com", InterestedModel = "Tucson 2.0 Đặc Biệt", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đã lái thử bản Đặc biệt, quan tâm màu Trắng", FirstContactedAt = now.AddDays(-6), QualifiedAt = now.AddDays(-5), CreatedAt = now.AddDays(-6) },
             new SalesLead { OrgId = orgId, Code = "LD26030102", CustomerName = "Nguyễn Ngọc Bích", Phone = "0917223399", Email = "bich.nn@company.vn", InterestedModel = "Accent 1.5 AT", DealerCode = "VN001", Source = "Website", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.New, Note = "Đăng ký nhận báo giá trả góp 70%", CreatedAt = now.AddDays(-1) },
-            new SalesLead { OrgId = orgId, Code = "LD26030103", CustomerName = "Lê Thị Mai", Phone = "0909876543", Email = "mai.le@vnpt.vn", InterestedModel = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Converted, Note = "Đã chốt hợp đồng SO2603200003", CreatedAt = now.AddDays(-7) },
-            new SalesLead { OrgId = orgId, Code = "LD26030104", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Email = "anh.vh@techcorp.vn", InterestedModel = "Santa Fe Hybrid", DealerCode = "VN002", Source = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.Converted, Note = "Chuyển hợp đồng SO2603200007", CreatedAt = now.AddDays(-9) },
-            new SalesLead { OrgId = orgId, Code = "LD26030105", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Email = "nhung.dth@gmail.com", InterestedModel = "Creta 1.5 Đặc Biệt", DealerCode = "VN001", Source = "Event", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Quoted, Note = "Tham gia sự kiện lái thử cuối tuần", CreatedAt = now.AddDays(-4) },
-            new SalesLead { OrgId = orgId, Code = "LD26030106", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Email = "long.pn@fpt.vn", InterestedModel = "Accent 1.5 AT Cao Cấp", DealerCode = "VN001", Source = "Website", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.Converted, Note = "Đã bàn giao xe SO2603200005", CreatedAt = now.AddDays(-14) },
-            new SalesLead { OrgId = orgId, Code = "LD26030107", CustomerName = "Hoàng Quốc Việt", Phone = "0983556677", Email = "viet.hq@viettel.vn", InterestedModel = "Palisade 2.2D Exclusive", DealerCode = "VN002", Source = "Hotline", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Quoted, Note = "Quan tâm bản 7 chỗ màu Đen", CreatedAt = now.AddDays(-3) },
-            new SalesLead { OrgId = orgId, Code = "LD26030108", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Email = "tram.nb@evn.vn", InterestedModel = "IONIQ 5 Prestige", DealerCode = "VN002", Source = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.Converted, Note = "Chốt xe điện IONIQ 5 màu Trắng", CreatedAt = now.AddDays(-11) },
-            new SalesLead { OrgId = orgId, Code = "LD26030109", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Email = "phuong.tm@acb.vn", InterestedModel = "IONIQ 5 Exclusive", DealerCode = "VN001", Source = "Event", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đang so sánh ưu đãi sạc nhanh", CreatedAt = now.AddDays(-5) },
-            new SalesLead { OrgId = orgId, Code = "LD26030110", CustomerName = "Đỗ Quang Huy", Phone = "0915334499", Email = "huy.dq@gmail.com", InterestedModel = "Accent 1.5 MT", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Contacted, Note = "Đã tư vấn gói vay lãi suất ưu đãi", CreatedAt = now.AddDays(-2) },
-            new SalesLead { OrgId = orgId, Code = "LD26030111", CustomerName = "Nguyễn Tuấn Kiệt", Phone = "0901887766", Email = "kiet.nt@mobifone.vn", InterestedModel = "Santa Fe 2.5 HTRAC", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Contacted, Note = "Hẹn cuối tuần đưa gia đình xem xe", CreatedAt = now.AddDays(-2) },
+            new SalesLead { OrgId = orgId, Code = "LD26030103", CustomerName = "Lê Thị Mai", Phone = "0909876543", Email = "mai.le@vnpt.vn", InterestedModel = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Converted, Note = "Đã chốt hợp đồng SO2603200003", FirstContactedAt = now.AddDays(-7), QualifiedAt = now.AddDays(-6), CreatedAt = now.AddDays(-7) },
+            new SalesLead { OrgId = orgId, Code = "LD26030104", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Email = "anh.vh@techcorp.vn", InterestedModel = "Santa Fe Hybrid", DealerCode = "VN002", Source = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.Converted, Note = "Chuyển hợp đồng SO2603200007", FirstContactedAt = now.AddDays(-9), QualifiedAt = now.AddDays(-8), CreatedAt = now.AddDays(-9) },
+            new SalesLead { OrgId = orgId, Code = "LD26030105", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Email = "nhung.dth@gmail.com", InterestedModel = "Creta 1.5 Đặc Biệt", DealerCode = "VN001", Source = "Event", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Quoted, Note = "Tham gia sự kiện lái thử cuối tuần", FirstContactedAt = now.AddDays(-4), QualifiedAt = now.AddDays(-4), CreatedAt = now.AddDays(-4) },
+            new SalesLead { OrgId = orgId, Code = "LD26030106", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Email = "long.pn@fpt.vn", InterestedModel = "Accent 1.5 AT Cao Cấp", DealerCode = "VN001", Source = "Website", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.Converted, Note = "Đã bàn giao xe SO2603200005", FirstContactedAt = now.AddDays(-14), QualifiedAt = now.AddDays(-13), CreatedAt = now.AddDays(-14) },
+            new SalesLead { OrgId = orgId, Code = "LD26030107", CustomerName = "Hoàng Quốc Việt", Phone = "0983556677", Email = "viet.hq@viettel.vn", InterestedModel = "Palisade 2.2D Exclusive", DealerCode = "VN002", Source = "Hotline", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Quoted, Note = "Quan tâm bản 7 chỗ màu Đen", FirstContactedAt = now.AddDays(-3), QualifiedAt = now.AddDays(-2), CreatedAt = now.AddDays(-3) },
+            new SalesLead { OrgId = orgId, Code = "LD26030108", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Email = "tram.nb@evn.vn", InterestedModel = "IONIQ 5 Prestige", DealerCode = "VN002", Source = "Showroom", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.Converted, Note = "Chốt xe điện IONIQ 5 màu Trắng", FirstContactedAt = now.AddDays(-11), QualifiedAt = now.AddDays(-10), CreatedAt = now.AddDays(-11) },
+            new SalesLead { OrgId = orgId, Code = "LD26030109", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Email = "phuong.tm@acb.vn", InterestedModel = "IONIQ 5 Exclusive", DealerCode = "VN001", Source = "Event", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Đang so sánh ưu đãi sạc nhanh", FirstContactedAt = now.AddDays(-5), QualifiedAt = now.AddDays(-4), CreatedAt = now.AddDays(-5) },
+            new SalesLead { OrgId = orgId, Code = "LD26030110", CustomerName = "Đỗ Quang Huy", Phone = "0915334499", Email = "huy.dq@gmail.com", InterestedModel = "Accent 1.5 MT", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Qualified, Note = "Đã tư vấn gói vay lãi suất ưu đãi, đủ điều kiện chốt cọc", FirstContactedAt = now.AddDays(-2), QualifiedAt = now.AddDays(-1), CreatedAt = now.AddDays(-2) },
+            new SalesLead { OrgId = orgId, Code = "LD26030111", CustomerName = "Nguyễn Tuấn Kiệt", Phone = "0901887766", Email = "kiet.nt@mobifone.vn", InterestedModel = "Santa Fe 2.5 HTRAC", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Contacted, Note = "Hẹn cuối tuần đưa gia đình xem xe", FirstContactedAt = now.AddDays(-2), CreatedAt = now.AddDays(-2) },
             new SalesLead { OrgId = orgId, Code = "LD26030112", CustomerName = "Lê Minh Đức", Phone = "0988665544", Email = "duc.lm@gmail.com", InterestedModel = "Tucson 1.6 Turbo", DealerCode = "VN002", Source = "Website", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.New, Note = "Yêu cầu bảng tính lăn bánh tại Hà Nội", CreatedAt = now.AddHours(-14) },
-            new SalesLead { OrgId = orgId, Code = "LD26030113", CustomerName = "Trần Thị Hương Giang", Phone = "0912998811", Email = "giang.tth@vingroup.net", InterestedModel = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Xin thêm ưu đãi phụ kiện chính hãng", CreatedAt = now.AddDays(-3) },
-            new SalesLead { OrgId = orgId, Code = "LD26030114", CustomerName = "Phạm Văn Lâm", Phone = "0974332211", Email = "lam.pv@gmail.com", InterestedModel = "Tucson 2.0 AT", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Lost, Note = "Khách tạm hoãn kế hoạch mua xe sang quý sau", CreatedAt = now.AddDays(-12) },
-            new SalesLead { OrgId = orgId, Code = "LD26030115", CustomerName = "Nguyễn Hải Yến", Phone = "0932445566", Email = "yen.nh@bidv.com.vn", InterestedModel = "IONIQ 5 Prestige", DealerCode = "VN001", Source = "Event", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Contacted, Note = "Quan tâm trạm sạc tại chung cư", CreatedAt = now.AddDays(-1) },
-            new SalesLead { OrgId = orgId, Code = "LD26030116", CustomerName = "Chu Văn Tuấn", Phone = "0961223344", Email = "tuan.cv@gmail.com", InterestedModel = "Accent 1.5 AT Cao Cấp", DealerCode = "VN002", Source = "Website", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.New, Note = "Hỏi màu Đỏ giao ngay trong tháng", CreatedAt = now.AddHours(-8) },
-            new SalesLead { OrgId = orgId, Code = "LD26030117", CustomerName = "Mai Thị Thanh Xuân", Phone = "0907881122", Email = "xuan.mtt@gmail.com", InterestedModel = "Santa Fe Exclusive", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.Quoted, Note = "Đã gửi bảng tính lăn bánh biển tỉnh", CreatedAt = now.AddDays(-2) },
-            new SalesLead { OrgId = orgId, Code = "LD26030118", CustomerName = "Lương Thế Vinh", Phone = "0985112233", Email = "vinh.lt@vpb.vn", InterestedModel = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Contacted, Note = "Khách cần xuất hóa đơn công ty", CreatedAt = now.AddHours(-20) }
+            new SalesLead { OrgId = orgId, Code = "LD26030113", CustomerName = "Trần Thị Hương Giang", Phone = "0912998811", Email = "giang.tth@vingroup.net", InterestedModel = "Creta 1.5 Cao Cấp", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Quoted, Note = "Xin thêm ưu đãi phụ kiện chính hãng", FirstContactedAt = now.AddDays(-3), QualifiedAt = now.AddDays(-3), CreatedAt = now.AddDays(-3) },
+            new SalesLead { OrgId = orgId, Code = "LD26030114", CustomerName = "Phạm Văn Lâm", Phone = "0974332211", Email = "lam.pv@gmail.com", InterestedModel = "Tucson 2.0 AT", DealerCode = "VN001", Source = "Hotline", SalesConsultant = "Trần Bảo Ngọc", Status = LeadStatus.Lost, LostReasonCode = "POSTPONED", Note = "Khách tạm hoãn kế hoạch mua xe sang quý sau", FirstContactedAt = now.AddDays(-12), CreatedAt = now.AddDays(-12) },
+            new SalesLead { OrgId = orgId, Code = "LD26030115", CustomerName = "Nguyễn Hải Yến", Phone = "0932445566", Email = "yen.nh@bidv.com.vn", InterestedModel = "IONIQ 5 Prestige", DealerCode = "VN001", Source = "Event", SalesConsultant = "Vũ Quang Huy", Status = LeadStatus.Qualified, Note = "Quan tâm trạm sạc tại chung cư, đã gửi lịch lái thử", FirstContactedAt = now.AddDays(-1), QualifiedAt = now.AddHours(-12), CreatedAt = now.AddDays(-1) },
+            new SalesLead { OrgId = orgId, Code = "LD26030116", CustomerName = "Chu Văn Tuấn", Phone = "0961223344", Email = "tuan.cv@gmail.com", InterestedModel = "Accent 1.5 AT Cao Cấp", DealerCode = "VN002", Source = "TikTok", SalesConsultant = "Nguyễn Đức Mạnh", Status = LeadStatus.New, Note = "Hỏi màu Đỏ giao ngay trong tháng", CreatedAt = now.AddHours(-8) },
+            new SalesLead { OrgId = orgId, Code = "LD26030117", CustomerName = "Mai Thị Thanh Xuân", Phone = "0907881122", Email = "xuan.mtt@gmail.com", InterestedModel = "Santa Fe Exclusive", DealerCode = "VN001", Source = "Showroom", SalesConsultant = "Lê Thu Thảo", Status = LeadStatus.Quoted, Note = "Đã gửi bảng tính lăn bánh biển tỉnh", FirstContactedAt = now.AddDays(-2), QualifiedAt = now.AddDays(-2), CreatedAt = now.AddDays(-2) },
+            new SalesLead { OrgId = orgId, Code = "LD26030118", CustomerName = "Lương Thế Vinh", Phone = "0985112233", Email = "vinh.lt@vpb.vn", InterestedModel = "Creta 1.5 Tiêu Chuẩn", DealerCode = "VN002", Source = "Hotline", SalesConsultant = "Phạm Văn Hải", Status = LeadStatus.Contacted, Note = "Khách cần xuất hóa đơn công ty", FirstContactedAt = now.AddHours(-16), CreatedAt = now.AddHours(-20) }
         };
         foreach (var l in seedLeads)
         {
@@ -267,34 +464,57 @@ public static class Seeder
         }
         await db.SaveChangesAsync();
 
-        // 6. Backfill 16 Báo giá bán xe (Quotations) idempotent theo QuoteNo
+        // 6. Backfill 16 Báo giá bán xe (Quotations) — including PendingApproval (>10% discount guard)
         var seedQuotes = new[]
         {
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030101", LeadCode = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Model = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", ColorCode = "Trắng", DealerCode = "VN001", ListPrice = 939_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 909_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Tặng gói phụ kiện phim cách nhiệt + thảm sàn", CreatedAt = now.AddDays(-4) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030102", LeadCode = "LD26030107", CustomerName = "Hoàng Quốc Việt", Phone = "0983556677", Model = "Palisade 2.2D Exclusive", SpecCode = "PAL-EXC", ColorCode = "Đen", DealerCode = "VN002", ListPrice = 1_469_000_000m, Discount = 30_000_000m, PromoAmount = 0m, TotalPrice = 1_439_000_000m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), Note = "Báo giá sơ bộ chưa gồm bảo hiểm", CreatedAt = now.AddHours(-10) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030103", LeadCode = "LD26030103", CustomerName = "Lê Thị Mai", Phone = "0909876543", Model = "Creta 1.5 Cao Cấp", SpecCode = "CRE-PRE", ColorCode = "Đỏ", DealerCode = "VN001", ListPrice = 740_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 720_000_000m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(10), Note = "Đã chuyển hợp đồng SO2603200003", CreatedAt = now.AddDays(-6) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030104", LeadCode = "LD26030104", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Model = "Santa Fe Hybrid", SpecCode = "SF-HEV", ColorCode = "Xám", DealerCode = "VN002", ListPrice = 1_369_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 1_349_000_000m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(8), Note = "Đã chốt thanh toán đủ", CreatedAt = now.AddDays(-8) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030105", LeadCode = "LD26030105", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Model = "Creta 1.5 Đặc Biệt", SpecCode = "CRE-SPE", ColorCode = "Trắng", DealerCode = "VN001", ListPrice = 699_000_000m, Discount = 15_000_000m, PromoAmount = 5_000_000m, TotalPrice = 679_000_000m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(14), Note = "Khách đồng ý giá, chờ chuyển hợp đồng", CreatedAt = now.AddDays(-3) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030106", LeadCode = "LD26030106", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Model = "Accent 1.5 AT Cao Cấp", SpecCode = "ACC-PRE", ColorCode = "Bạc", DealerCode = "VN001", ListPrice = 569_000_000m, Discount = 15_000_000m, PromoAmount = 0m, TotalPrice = 554_000_000m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(5), Note = "Đã giao xe", CreatedAt = now.AddDays(-13) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030107", LeadCode = "LD26030108", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Trắng", DealerCode = "VN002", ListPrice = 1_450_000_000m, Discount = 35_000_000m, PromoAmount = 0m, TotalPrice = 1_415_000_000m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(9), Note = "Đã bàn giao kèm bộ sạc di động", CreatedAt = now.AddDays(-10) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030108", LeadCode = "LD26030109", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Model = "IONIQ 5 Exclusive", SpecCode = "IQ5-EXC", ColorCode = "Xanh", DealerCode = "VN001", ListPrice = 1_300_000_000m, Discount = 25_000_000m, PromoAmount = 0m, TotalPrice = 1_275_000_000m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(11), Note = "Đã đặt cọc 100 triệu", CreatedAt = now.AddDays(-4) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030109", LeadCode = "LD26030113", CustomerName = "Trần Thị Hương Giang", Phone = "0912998811", Model = "Creta 1.5 Cao Cấp", SpecCode = "CRE-PRE", ColorCode = "Đen", DealerCode = "VN001", ListPrice = 740_000_000m, Discount = 18_000_000m, PromoAmount = 7_000_000m, TotalPrice = 715_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Ưu đãi 50% lệ phí trước bạ nội bộ", CreatedAt = now.AddDays(-2) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030110", LeadCode = "LD26030117", CustomerName = "Mai Thị Thanh Xuân", Phone = "0907881122", Model = "Santa Fe Exclusive", SpecCode = "SF-EXC", ColorCode = "Trắng", DealerCode = "VN001", ListPrice = 1_069_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 1_039_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(13), Note = "Kèm gói bảo hiểm vật chất năm đầu", CreatedAt = now.AddDays(-2) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030111", CustomerName = "Công ty CP Logistics Việt", Phone = "0903998800", Model = "Accent 1.5 AT", SpecCode = "ACC-AT", ColorCode = "Bạc", DealerCode = "VN001", ListPrice = 529_000_000m, Discount = 14_000_000m, PromoAmount = 0m, TotalPrice = 515_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(15), Note = "Báo giá khách hàng doanh nghiệp", CreatedAt = now.AddDays(-1) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030112", CustomerName = "Nguyễn Đức Anh", Phone = "0914772200", Model = "Tucson 1.6 Turbo", SpecCode = "TUC-TUR", ColorCode = "Đỏ", DealerCode = "VN002", ListPrice = 1_019_000_000m, Discount = 25_000_000m, PromoAmount = 5_000_000m, TotalPrice = 989_000_000m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(9), Note = "Chờ duyệt hồ sơ vay ngân hàng", CreatedAt = now.AddDays(-3) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030113", CustomerName = "Lê Hoàng Nam", Phone = "0981445599", Model = "Santa Fe 2.5 HTRAC", SpecCode = "SF-CAL", ColorCode = "Xanh rêu", DealerCode = "VN001", ListPrice = 1_365_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 1_345_000_000m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), Note = "Khách yêu cầu giao xe trong tháng 4", CreatedAt = now.AddHours(-6) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030114", CustomerName = "Phạm Thị Thu Hằng", Phone = "0905663311", Model = "Creta 1.5 Tiêu Chuẩn", SpecCode = "CRE-STD", ColorCode = "Trắng", DealerCode = "VN002", ListPrice = 640_000_000m, Discount = 18_000_000m, PromoAmount = 0m, TotalPrice = 622_000_000m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(10), Note = "Tặng dán kính 3M chính hãng", CreatedAt = now.AddDays(-2) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030115", LeadCode = "LD26030114", CustomerName = "Phạm Văn Lâm", Phone = "0974332211", Model = "Tucson 2.0 AT", SpecCode = "TUC-STD", ColorCode = "Đen", DealerCode = "VN001", ListPrice = 845_000_000m, Discount = 15_000_000m, PromoAmount = 0m, TotalPrice = 830_000_000m, Status = QuotationStatus.Expired, ValidUntil = DateTime.Today.AddDays(-2), Note = "Hết hạn hiệu lực báo giá tháng trước", CreatedAt = now.AddDays(-17) },
-            new Quotation { OrgId = orgId, QuoteNo = "BG26030116", CustomerName = "Đoàn Mạnh Hùng", Phone = "0918669900", Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Xám mờ", DealerCode = "VN001", ListPrice = 1_450_000_000m, Discount = 30_000_000m, PromoAmount = 10_000_000m, TotalPrice = 1_410_000_000m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), Note = "Ưu đãi miễn phí 1 năm sạc công cộng", CreatedAt = now.AddHours(-3) }
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030101", LeadCode = "LD26030101", CustomerName = "Trần Minh Quân", Phone = "0904123789", Model = "Tucson 2.0 Đặc Biệt", SpecCode = "TUC-SPE", ColorCode = "Trắng", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", ListPrice = 939_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 909_000_000m, DiscountPercent = 3.19m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Tặng gói phụ kiện phim cách nhiệt + thảm sàn", CreatedAt = now.AddDays(-4) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030102", LeadCode = "LD26030107", CustomerName = "Hoàng Quốc Việt", Phone = "0983556677", Model = "Palisade 2.2D Exclusive", SpecCode = "PAL-EXC", ColorCode = "Đen", DealerCode = "VN002", SalesConsultant = "Vũ Quang Huy", ListPrice = 1_469_000_000m, Discount = 140_000_000m, PromoAmount = 25_000_000m, TotalPrice = 1_304_000_000m, DiscountPercent = 11.23m, RequiresApproval = true, Status = QuotationStatus.PendingApproval, ValidUntil = DateTime.Today.AddDays(15), Note = "Đề xuất chiết khấu lô >10% chờ GĐKD phê duyệt", CreatedAt = now.AddHours(-10) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030103", LeadCode = "LD26030103", CustomerName = "Lê Thị Mai", Phone = "0909876543", Model = "Creta 1.5 Cao Cấp", SpecCode = "CRE-PRE", ColorCode = "Đỏ", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", ListPrice = 740_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 720_000_000m, DiscountPercent = 2.70m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(10), Note = "Đã chuyển hợp đồng SO2603200003", CreatedAt = now.AddDays(-6) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030104", LeadCode = "LD26030104", CustomerName = "Vũ Hoàng Anh", Phone = "0936114477", Model = "Santa Fe Hybrid", SpecCode = "SF-HEV", ColorCode = "Xám", DealerCode = "VN002", SalesConsultant = "Nguyễn Đức Mạnh", ListPrice = 1_369_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 1_349_000_000m, DiscountPercent = 1.46m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(8), Note = "Đã chốt thanh toán đủ", CreatedAt = now.AddDays(-8) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030105", LeadCode = "LD26030105", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", Model = "Creta 1.5 Đặc Biệt", SpecCode = "CRE-SPE", ColorCode = "Trắng", DealerCode = "VN001", SalesConsultant = "Trần Bảo Ngọc", ListPrice = 699_000_000m, Discount = 15_000_000m, PromoAmount = 5_000_000m, TotalPrice = 679_000_000m, DiscountPercent = 2.86m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(14), Note = "Khách đồng ý giá, chờ chuyển hợp đồng", CreatedAt = now.AddDays(-3) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030106", LeadCode = "LD26030106", CustomerName = "Phạm Ngọc Long", Phone = "0977112299", Model = "Accent 1.5 AT Cao Cấp", SpecCode = "ACC-PRE", ColorCode = "Bạc", DealerCode = "VN001", SalesConsultant = "Lê Thu Thảo", ListPrice = 569_000_000m, Discount = 15_000_000m, PromoAmount = 0m, TotalPrice = 554_000_000m, DiscountPercent = 2.64m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(5), Note = "Đã giao xe", CreatedAt = now.AddDays(-13) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030107", LeadCode = "LD26030108", CustomerName = "Ngô Bảo Trâm", Phone = "0906228833", Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Trắng", DealerCode = "VN002", SalesConsultant = "Nguyễn Đức Mạnh", ListPrice = 1_450_000_000m, Discount = 35_000_000m, PromoAmount = 0m, TotalPrice = 1_415_000_000m, DiscountPercent = 2.41m, Status = QuotationStatus.Converted, ValidUntil = DateTime.Today.AddDays(9), Note = "Đã bàn giao kèm bộ sạc di động", CreatedAt = now.AddDays(-10) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030108", LeadCode = "LD26030109", CustomerName = "Tạ Minh Phương", Phone = "0945667788", Model = "IONIQ 5 Exclusive", SpecCode = "IQ5-EXC", ColorCode = "Xanh", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", ListPrice = 1_300_000_000m, Discount = 25_000_000m, PromoAmount = 0m, TotalPrice = 1_275_000_000m, DiscountPercent = 1.92m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(11), Note = "Đã đặt cọc 100 triệu", CreatedAt = now.AddDays(-4) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030109", LeadCode = "LD26030113", CustomerName = "Trần Thị Hương Giang", Phone = "0912998811", Model = "Creta 1.5 Cao Cấp", SpecCode = "CRE-PRE", ColorCode = "Đen", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", ListPrice = 740_000_000m, Discount = 18_000_000m, PromoAmount = 7_000_000m, TotalPrice = 715_000_000m, DiscountPercent = 3.38m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(12), Note = "Ưu đãi 50% lệ phí trước bạ nội bộ", CreatedAt = now.AddDays(-2) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030110", LeadCode = "LD26030117", CustomerName = "Mai Thị Thanh Xuân", Phone = "0907881122", Model = "Santa Fe Exclusive", SpecCode = "SF-EXC", ColorCode = "Trắng", DealerCode = "VN001", SalesConsultant = "Lê Thu Thảo", ListPrice = 1_069_000_000m, Discount = 20_000_000m, PromoAmount = 10_000_000m, TotalPrice = 1_039_000_000m, DiscountPercent = 2.81m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(13), Note = "Kèm gói bảo hiểm vật chất năm đầu", CreatedAt = now.AddDays(-2) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030111", CustomerName = "Công ty CP Logistics Việt", Phone = "0903998800", Model = "Accent 1.5 AT", SpecCode = "ACC-AT", ColorCode = "Bạc", DealerCode = "VN001", SalesConsultant = "Đặng Minh Khôi", ListPrice = 529_000_000m, Discount = 45_000_000m, PromoAmount = 15_000_000m, TotalPrice = 469_000_000m, DiscountPercent = 11.34m, RequiresApproval = true, ApprovedBy = "director@minisales.local", ApprovedAt = now.AddDays(-1), Status = QuotationStatus.Approved, ValidUntil = DateTime.Today.AddDays(15), Note = "Báo giá lô B2B đã được GĐKD duyệt chiết khấu 11.3%", CreatedAt = now.AddDays(-1) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030112", CustomerName = "Nguyễn Đức Anh", Phone = "0914772200", Model = "Tucson 1.6 Turbo", SpecCode = "TUC-TUR", ColorCode = "Đỏ", DealerCode = "VN002", SalesConsultant = "Vũ Quang Huy", ListPrice = 1_019_000_000m, Discount = 25_000_000m, PromoAmount = 5_000_000m, TotalPrice = 989_000_000m, DiscountPercent = 2.94m, Status = QuotationStatus.Accepted, ValidUntil = DateTime.Today.AddDays(9), Note = "Chờ duyệt hồ sơ vay ngân hàng", CreatedAt = now.AddDays(-3) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030113", CustomerName = "Lê Hoàng Nam", Phone = "0981445599", Model = "Santa Fe 2.5 HTRAC", SpecCode = "SF-CAL", ColorCode = "Xanh rêu", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", ListPrice = 1_365_000_000m, Discount = 20_000_000m, PromoAmount = 0m, TotalPrice = 1_345_000_000m, DiscountPercent = 1.47m, Status = QuotationStatus.Draft, ValidUntil = DateTime.Today.AddDays(15), Note = "Khách yêu cầu giao xe trong tháng 4", CreatedAt = now.AddHours(-6) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030114", CustomerName = "Phạm Thị Thu Hằng", Phone = "0905663311", Model = "Creta 1.5 Tiêu Chuẩn", SpecCode = "CRE-STD", ColorCode = "Trắng", DealerCode = "VN002", SalesConsultant = "Nguyễn Đức Mạnh", ListPrice = 640_000_000m, Discount = 18_000_000m, PromoAmount = 0m, TotalPrice = 622_000_000m, DiscountPercent = 2.81m, Status = QuotationStatus.Sent, ValidUntil = DateTime.Today.AddDays(10), Note = "Tặng dán kính 3M chính hãng", CreatedAt = now.AddDays(-2) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030115", LeadCode = "LD26030114", CustomerName = "Phạm Văn Lâm", Phone = "0974332211", Model = "Tucson 2.0 AT", SpecCode = "TUC-STD", ColorCode = "Đen", DealerCode = "VN001", SalesConsultant = "Trần Bảo Ngọc", ListPrice = 845_000_000m, Discount = 15_000_000m, PromoAmount = 0m, TotalPrice = 830_000_000m, DiscountPercent = 1.78m, Status = QuotationStatus.Expired, ValidUntil = DateTime.Today.AddDays(-2), Note = "Hết hạn hiệu lực báo giá tháng trước", CreatedAt = now.AddDays(-17) },
+            new Quotation { OrgId = orgId, QuoteNo = "BG26030116", CustomerName = "Đoàn Mạnh Hùng", Phone = "0918669900", Model = "IONIQ 5 Prestige", SpecCode = "IQ5-PRE", ColorCode = "Xám mờ", DealerCode = "VN001", SalesConsultant = "Lê Thu Thảo", ListPrice = 1_450_000_000m, Discount = 135_000_000m, PromoAmount = 20_000_000m, TotalPrice = 1_295_000_000m, DiscountPercent = 10.69m, RequiresApproval = true, Status = QuotationStatus.PendingApproval, ValidUntil = DateTime.Today.AddDays(15), Note = "Giảm >10% kèm trạm sạc di động — chờ duyệt", CreatedAt = now.AddHours(-3) }
         };
         foreach (var q in seedQuotes)
         {
             if (!await db.Quotations.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId && x.QuoteNo == q.QuoteNo))
+            {
+                q.Items.Add(new QuotationItem
+                {
+                    Model = q.Model, SpecCode = q.SpecCode, ColorCode = q.ColorCode,
+                    Quantity = 1, UnitPrice = q.ListPrice, DiscountAmount = q.Discount,
+                    PromoAmount = q.PromoAmount, LineTotal = q.TotalPrice, Note = q.Note
+                });
                 db.Quotations.Add(q);
+            }
         }
         await db.SaveChangesAsync();
 
-        // 7. Backfill 10 Hóa đơn GTGT bán xe (Invoices) idempotent theo InvoiceNo
+        // 7. Backfill SalesContracts (idempotent)
+        var seedContracts = new[]
+        {
+            new SalesContract { OrgId = orgId, ContractNo = "HDMB26030101", QuoteNo = "BG26030113", OrderCode = "SO2603010001", CustomerName = "Công ty CP Vận tải An Phát", Phone = "0988123456", TaxCode = "0101122334", DealerCode = "VN001", SalesConsultant = "Đặng Minh Khôi", Model = "Santa Fe 2.5 HTRAC", ListPrice = 1350000000m, Discount = 30000000m, TotalValue = 1320000000m, DepositRequired = 200000000m, Status = SalesContractStatus.Converted, SignedAt = now.AddDays(-5), CreatedAt = now.AddDays(-5) },
+            new SalesContract { OrgId = orgId, ContractNo = "HDMB26032003", QuoteNo = "BG26030103", OrderCode = "SO2603200003", CustomerName = "Lê Thị Mai", Phone = "0909876543", DealerCode = "VN001", SalesConsultant = "Phạm Văn Hải", Model = "Creta 1.5 Cao Cấp", ListPrice = 740000000m, Discount = 20000000m, TotalValue = 720000000m, DepositRequired = 50000000m, Status = SalesContractStatus.Converted, SignedAt = now.AddDays(-2), CreatedAt = now.AddDays(-2) },
+            new SalesContract { OrgId = orgId, ContractNo = "HDMB26032509", QuoteNo = "BG26030105", CustomerName = "Đặng Thị Hồng Nhung", Phone = "0908556622", DealerCode = "VN001", SalesConsultant = "Trần Bảo Ngọc", Model = "Creta 1.5 Đặc Biệt", ListPrice = 699000000m, Discount = 20000000m, TotalValue = 679000000m, DepositRequired = 50000000m, Status = SalesContractStatus.Signed, SignedAt = now.AddDays(-1), CreatedAt = now.AddDays(-1) },
+            new SalesContract { OrgId = orgId, ContractNo = "HDMB26032510", QuoteNo = "BG26030111", CustomerName = "Công ty CP Logistics Việt", Phone = "0903998800", TaxCode = "0109988332", DealerCode = "VN001", SalesConsultant = "Đặng Minh Khôi", Model = "Accent 1.5 AT", ListPrice = 529000000m, Discount = 60000000m, TotalValue = 469000000m, DepositRequired = 50000000m, Status = SalesContractStatus.Draft, ApprovedBy = "director@minisales.local", CreatedAt = now.AddHours(-12) }
+        };
+        foreach (var sc in seedContracts)
+        {
+            if (!await db.Contracts.IgnoreQueryFilters().AnyAsync(c => c.OrgId == orgId && c.ContractNo == sc.ContractNo))
+                db.Contracts.Add(sc);
+        }
+        await db.SaveChangesAsync();
+
+        // 8. Backfill 10 Hóa đơn GTGT bán xe (Invoices)
         var invSpecs = new (string InvoiceNo, string OrderCode, string TaxCode, string Address)[]
         {
             ("HD260215001", "SO2602150002", "0108992211", "Cầu Giấy, Hà Nội"),
@@ -313,16 +533,151 @@ public static class Seeder
             if (!await db.Invoices.IgnoreQueryFilters().AnyAsync(i => i.OrgId == orgId && i.InvoiceNo == iv.InvoiceNo)
                 && allOrders.TryGetValue(iv.OrderCode, out var ord))
             {
-                var sub = Math.Round(ord.NetPrice / 1.1m, 0);
-                db.Invoices.Add(new SalesInvoice
+                var rate = ord.VatRate > 0 ? ord.VatRate : 10m;
+                var sub = Math.Round(ord.NetPrice / (1m + rate / 100m), 0);
+                var vat = ord.NetPrice - sub;
+                var inv = new SalesInvoice
                 {
                     OrgId = orgId, InvoiceNo = iv.InvoiceNo, OrderId = ord.Id, OrderCode = ord.Code,
                     CustomerName = ord.CustomerName, TaxCode = iv.TaxCode, Address = iv.Address,
-                    Model = ord.Model, Vin = ord.Vin, Subtotal = sub, VatAmount = ord.NetPrice - sub,
-                    TotalAmount = ord.NetPrice, Status = InvoiceStatus.Issued, IssuedAt = ord.DeliveredAt ?? now.AddDays(-5)
-                });
+                    Model = ord.Model, Vin = ord.Vin, VatRate = rate, Subtotal = sub, VatAmount = vat,
+                    TotalAmount = ord.NetPrice, TemplateCode = "1", SeriesCode = "C26TAA",
+                    AmountInWords = VietnameseMoneyHelper.ReadAmount(ord.NetPrice),
+                    IsSignedXml = true, CqtCode = "M1-26-" + iv.InvoiceNo,
+                    LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{iv.InvoiceNo}",
+                    Status = InvoiceStatus.Issued, IssuedAt = ord.DeliveredAt ?? now.AddDays(-5)
+                };
+                inv.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(inv);
+                db.Invoices.Add(inv);
             }
         }
         await db.SaveChangesAsync();
+
+        // 9. Seed AuditLogs if empty
+        if (!await db.AuditLogs.AnyAsync(a => a.OrgId == orgId))
+        {
+            db.AuditLogs.AddRange(
+                new AuditLog { OrgId = orgId, EntityType = "Quotation", EntityCode = "BG26030111", Action = "ApproveDiscount", FromStatus = "PendingApproval", ToStatus = "Approved", Actor = "director@minisales.local", Detail = "Duyệt chiết khấu vượt khung 11.34% cho lô B2B Accent", CreatedAt = now.AddDays(-1) },
+                new AuditLog { OrgId = orgId, EntityType = "SalesOrder", EntityCode = "SO2603010001", Action = "AssignVin", FromStatus = "Signed", ToStatus = "Paid", Actor = "ketoan@minisales.local", Detail = "Gán VIN KMHE281BBSA129841 & thu đủ 1.320.000.000 đ", CreatedAt = now.AddDays(-4) },
+                new AuditLog { OrgId = orgId, EntityType = "DeliveryOrder", EntityCode = "DO2602150002", Action = "Complete", FromStatus = "Approved", ToStatus = "Delivered", Actor = "logistics@minisales.local", Detail = "Hoàn tất bàn giao xe Tucson 2.0 AT cho khách Nguyễn Văn Hùng", CreatedAt = now.AddDays(-10) }
+            );
+            await db.SaveChangesAsync();
+        }
+    }
+}
+
+public static class VietnameseMoneyHelper
+{
+    private static readonly string[] Digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+    private static readonly string[] Units = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ"];
+
+    public static string ReadAmount(decimal amount)
+    {
+        var n = (long)Math.Round(Math.Abs(amount), 0);
+        if (n == 0) return "Không đồng chẵn.";
+        var groups = new List<int>();
+        while (n > 0)
+        {
+            groups.Add((int)(n % 1000));
+            n /= 1000;
+        }
+        var parts = new List<string>();
+        for (int i = groups.Count - 1; i >= 0; i--)
+        {
+            int g = groups[i];
+            if (g == 0) continue;
+            bool needZeroHundred = i < groups.Count - 1;
+            var text = ReadThreeDigits(g, needZeroHundred);
+            if (!string.IsNullOrEmpty(Units[i])) text += " " + Units[i];
+            parts.Add(text);
+        }
+        var s = string.Join(" ", parts).Trim();
+        return char.ToUpper(s[0]) + s[1..] + " đồng chẵn.";
+    }
+
+    private static string ReadThreeDigits(int n, bool full)
+    {
+        int h = n / 100;
+        int t = (n % 100) / 10;
+        int u = n % 10;
+        var sb = new List<string>();
+        if (h > 0 || full)
+        {
+            sb.Add(Digits[h] + " trăm");
+        }
+        if (t > 1)
+        {
+            sb.Add(Digits[t] + " mươi");
+            if (u == 1) sb.Add("mốt");
+            else if (u == 5) sb.Add("lăm");
+            else if (u > 0) sb.Add(Digits[u]);
+        }
+        else if (t == 1)
+        {
+            sb.Add("mười");
+            if (u == 5) sb.Add("lăm");
+            else if (u > 0) sb.Add(Digits[u]);
+        }
+        else if (u > 0)
+        {
+            if (h > 0 || full) sb.Add("lẻ");
+            sb.Add(Digits[u]);
+        }
+        return string.Join(" ", sb);
+    }
+}
+
+public static class InvoiceXmlBuilder
+{
+    public static string BuildTt78Xml(SalesInvoice inv)
+    {
+        var esc = System.Security.SecurityElement.Escape;
+        var words = inv.AmountInWords ?? VietnameseMoneyHelper.ReadAmount(inv.TotalAmount);
+        return $@"<?xml version=""1.0"" encoding=""UTF-8""?>
+<HDon>
+  <DLHDon Id=""ID_{esc(inv.InvoiceNo)}"">
+    <TTChung>
+      <PBan>2.1.0</PBan>
+      <THDon>Hóa đơn giá trị gia tăng</THDon>
+      <KHMSHDon>{esc(inv.TemplateCode)}</KHMSHDon>
+      <KHHDon>{esc(inv.SeriesCode)}</KHHDon>
+      <SHDon>{esc(inv.InvoiceNo)}</SHDon>
+      <NLap>{inv.IssuedAt:yyyy-MM-dd}</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>TM/CK</HTTToan>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>Showroom Hyundai Đông Đô</Ten>
+        <MST>0101234567</MST>
+        <DChi>11 Hoàng Cầu, Đống Đa, Hà Nội</DChi>
+      </NBan>
+      <NMua>
+        <Ten>{esc(inv.CustomerName)}</Ten>
+        <MST>{esc(inv.TaxCode ?? "")}</MST>
+        <DChi>{esc(inv.Address ?? "Việt Nam")}</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>{esc(inv.Model)} (VIN: {esc(inv.Vin ?? "N/A")})</THHDVu>
+          <DVTinh>Chiếc</DVTinh>
+          <SLuong>1</SLuong>
+          <DGia>{inv.Subtotal:0}</DGia>
+          <ThTien>{inv.Subtotal:0}</ThTien>
+          <TSuat>{inv.VatRate:0}%</TSuat>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>{inv.Subtotal:0}</TgTCThue>
+        <TgTThue>{inv.VatAmount:0}</TgTThue>
+        <TgTTTBSo>{inv.TotalAmount:0}</TgTTTBSo>
+        <TgTTTBChu>{esc(words)}</TgTTTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+  <MCCQT>{esc(inv.CqtCode ?? "CHUA-CAP-MA")}</MCCQT>
+</HDon>";
     }
 }

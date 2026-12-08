@@ -14,9 +14,13 @@ public interface IExportService
     Task<byte[]> ExportSalesSummaryPdfAsync(CancellationToken ct = default);
     Task<(byte[] Bytes, string FileName)?> ExportOrderContractPdfAsync(string idOrCode, CancellationToken ct = default);
     Task<(byte[] Bytes, string FileName)?> ExportOrderDeliveryPdfAsync(string idOrCode, CancellationToken ct = default);
+    Task<byte[]> ExportSalesBiWorkbookAsync(string? dealer = null, CancellationToken ct = default);
+    Task<byte[]> ExportSalesBiPdfAsync(string? dealer = null, CancellationToken ct = default);
+    Task<(byte[] Bytes, string FileName)?> ExportMasterWorkbookAsync(string resource, string? q = null, CancellationToken ct = default);
+    Task<(byte[] Bytes, string FileName)?> ExportMasterPdfAsync(string resource, string? q = null, CancellationToken ct = default);
 }
 
-public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExportService
+public sealed class ExportService(AppDbContext db, ITenantContext tenant, IBiReportService biReport) : IExportService
 {
     private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
     private static readonly XLColor HeaderBg = XLColor.FromHtml("#0F766E");
@@ -932,9 +936,11 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
     private static string OrderStatusLabel(SalesStatus st) => st switch
     {
         SalesStatus.Draft => "Nháp / Chờ cọc",
+        SalesStatus.Signed => "Đã ký HĐ",
         SalesStatus.Deposited => "Đã đặt cọc",
         SalesStatus.Paid => "Thanh toán đủ",
         SalesStatus.Delivered => "Đã bàn giao",
+        SalesStatus.Closed => "Đã đóng hồ sơ",
         SalesStatus.Cancelled => "Đã hủy",
         _ => st.ToString()
     };
@@ -943,6 +949,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
     {
         DeliveryOrderStatus.Pending => "Chờ duyệt xuất kho",
         DeliveryOrderStatus.Approved => "Đã duyệt xuất kho",
+        DeliveryOrderStatus.InTransit => "Đang vận chuyển",
         DeliveryOrderStatus.Delivered => "Đã bàn giao",
         DeliveryOrderStatus.Cancelled => "Đã hủy",
         _ => st.ToString()
@@ -957,4 +964,332 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         DealerOrderStatus.Cancelled => "Đã hủy",
         _ => st.ToString()
     };
+
+    // ===== BI Report Exports =====
+    public async Task<byte[]> ExportSalesBiWorkbookAsync(string? dealer = null, CancellationToken ct = default)
+    {
+        var r = await biReport.GetSalesBiReportAsync(dealer, null, null, ct);
+        using var wb = new XLWorkbook();
+
+        // 1. TongQuan_BI
+        var wsSum = CreateSheet(wb, "TongQuan_BI", ["Chỉ số KPI", "Giá trị"], [36, 26]);
+        var kpis = new (string K, string V)[]
+        {
+            ("Doanh thu thực nhận (Delivered/Closed)", FormatVnd(r.Summary.NetRevenue)),
+            ("Giá trị đơn đã xác nhận (Booked)", FormatVnd(r.Summary.BookedRevenue)),
+            ("Lợi nhuận gộp ước tính", FormatVnd(r.Summary.GrossProfit)),
+            ("Biên lợi nhuận gộp (%)", $"{r.Summary.GrossMarginPercent:N2}%"),
+            ("Giá trị đơn trung bình (AOV)", FormatVnd(r.Summary.Aov)),
+            ("Tổng tiền cọc / thanh toán đã thu", FormatVnd(r.Summary.TotalDepositsCollected)),
+            ("Tổng phải thu (AR)", FormatVnd(r.Summary.TotalOutstandingAr)),
+            ("Báo giá chờ duyệt CK >10%", r.Summary.PendingApprovalDiscounts.ToString()),
+            ("Lead -> Báo giá (%)", $"{r.Funnel.LeadToQuoteRate:N1}%"),
+            ("Báo giá -> Hợp đồng (%)", $"{r.Funnel.QuoteToOrderRate:N1}%")
+        };
+        for (int i = 0; i < kpis.Length; i++)
+        {
+            wsSum.Cell(i + 2, 1).Value = kpis[i].K;
+            wsSum.Cell(i + 2, 2).Value = kpis[i].V;
+            StyleDataRow(wsSum, i + 2, 2);
+        }
+
+        // 2. DoanhThu_DaiLy
+        var wsD = CreateSheet(wb, "DoanhThu_DaiLy",
+            ["Mã ĐL", "Tên Đại lý", "Kênh", "Số đơn", "Đã giao", "Doanh thu (đ)", "Giá vốn (đ)", "Lãi gộp (đ)", "Biên GP (%)"],
+            [12, 30, 14, 10, 10, 20, 20, 20, 12]);
+        int row = 2;
+        foreach (var d in r.ByDealer)
+        {
+            wsD.Cell(row, 1).Value = d.DealerCode;
+            wsD.Cell(row, 2).Value = d.DealerName;
+            wsD.Cell(row, 3).Value = d.ChannelType;
+            wsD.Cell(row, 4).Value = d.OrdersCount;
+            wsD.Cell(row, 5).Value = d.DeliveredCount;
+            SetMoney(wsD.Cell(row, 6), d.NetRevenue);
+            SetMoney(wsD.Cell(row, 7), d.CostTotal);
+            SetMoney(wsD.Cell(row, 8), d.GrossProfit);
+            wsD.Cell(row, 9).Value = d.GrossMarginPercent;
+            StyleDataRow(wsD, row++, 9);
+        }
+
+        // 3. TuoiNo_AR
+        var wsAr = CreateSheet(wb, "TuoiNo_AR",
+            ["Mã HĐ", "Khách hàng", "SĐT", "Đại lý", "Dòng xe", "Giá trị (đ)", "Đã thu (đ)", "Còn nợ (đ)", "Tuổi nợ (ngày)", "Nhóm tuổi"],
+            [18, 28, 14, 12, 24, 18, 18, 18, 14, 14]);
+        row = 2;
+        foreach (var a in r.ArItems)
+        {
+            wsAr.Cell(row, 1).Value = a.OrderCode;
+            wsAr.Cell(row, 2).Value = a.CustomerName;
+            wsAr.Cell(row, 3).Value = a.Phone;
+            wsAr.Cell(row, 4).Value = a.DealerCode;
+            wsAr.Cell(row, 5).Value = a.Model;
+            SetMoney(wsAr.Cell(row, 6), a.NetPrice);
+            SetMoney(wsAr.Cell(row, 7), a.Paid);
+            SetMoney(wsAr.Cell(row, 8), a.Outstanding);
+            wsAr.Cell(row, 9).Value = a.AgingDays;
+            wsAr.Cell(row, 10).Value = a.Bucket;
+            StyleDataRow(wsAr, row++, 10);
+        }
+
+        // 4. KiemSoat_ChietKhau
+        var wsDisc = CreateSheet(wb, "KiemSoat_ChietKhau",
+            ["Số BG", "Khách hàng", "Đại lý", "TVBH", "Dòng xe", "Niêm yết (đ)", "Tổng giảm (đ)", "% CK", "Trạng thái", "Người duyệt"],
+            [16, 26, 12, 20, 24, 18, 18, 10, 16, 24]);
+        row = 2;
+        foreach (var dc in r.DiscountAuditItems)
+        {
+            wsDisc.Cell(row, 1).Value = dc.QuoteNo;
+            wsDisc.Cell(row, 2).Value = dc.CustomerName;
+            wsDisc.Cell(row, 3).Value = dc.DealerCode;
+            wsDisc.Cell(row, 4).Value = dc.SalesConsultant ?? "";
+            wsDisc.Cell(row, 5).Value = dc.Model;
+            SetMoney(wsDisc.Cell(row, 6), dc.ListPrice);
+            SetMoney(wsDisc.Cell(row, 7), dc.TotalDiscount);
+            wsDisc.Cell(row, 8).Value = dc.DiscountPercent;
+            wsDisc.Cell(row, 9).Value = dc.Status;
+            wsDisc.Cell(row, 10).Value = dc.ApprovedBy ?? "";
+            StyleDataRow(wsDisc, row++, 10);
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportSalesBiPdfAsync(string? dealer = null, CancellationToken ct = default)
+    {
+        var r = await biReport.GetSalesBiReportAsync(dealer, null, null, ct);
+        return Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(26);
+                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor("#0F172A"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(left =>
+                        {
+                            left.Item().Text("MINISALES BI ANALYTICS").Bold().FontSize(12).FontColor(PdfTeal);
+                            left.Item().Text("Báo cáo Quản trị Doanh thu, Biên Lợi nhuận, Phễu & Tuổi nợ").FontSize(9).FontColor(PdfMuted);
+                        });
+                        row.ConstantItem(200).AlignRight().Column(right =>
+                        {
+                            right.Item().Text($"Doanh thu thực nhận: {FormatVnd(r.Summary.NetRevenue)}").Bold().FontSize(9.5f).FontColor(PdfTeal);
+                            right.Item().Text($"Biên lợi nhuận gộp: {r.Summary.GrossMarginPercent:N2}%").FontSize(9);
+                            right.Item().Text($"Ngày in: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8.5f).FontColor(PdfMuted);
+                        });
+                    });
+                    col.Item().PaddingTop(6).LineHorizontal(1.5f).LineColor(PdfTeal);
+                    col.Item().PaddingTop(8).AlignCenter().Text("BÁO CÁO PHÂN TÍCH KINH DOANH & BIÊN LỢI NHUẬN (BI)").Bold().FontSize(13).FontColor(PdfTeal);
+                });
+
+                page.Content().PaddingTop(10).Column(col =>
+                {
+                    col.Spacing(10);
+                    col.Item().Text("1. PHỄU CHUYỂN ĐỔI & DOANH THU THEO ĐẠI LÝ").Bold().FontSize(10).FontColor(PdfTeal);
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(2.4f);
+                            c.RelativeColumn(1);
+                            c.RelativeColumn(1.8f);
+                            c.RelativeColumn(1.8f);
+                            c.RelativeColumn(1);
+                        });
+                        t.Header(h =>
+                        {
+                            HeaderCell(h.Cell(), "Mã ĐL");
+                            HeaderCell(h.Cell(), "Đại lý / Kênh");
+                            HeaderCell(h.Cell(), "Đơn", right: true);
+                            HeaderCell(h.Cell(), "Doanh thu", right: true);
+                            HeaderCell(h.Cell(), "Lãi gộp", right: true);
+                            HeaderCell(h.Cell(), "Biên %", right: true);
+                        });
+                        foreach (var d in r.ByDealer.Take(10))
+                        {
+                            DataCell(t.Cell(), d.DealerCode, bold: true);
+                            DataCell(t.Cell(), d.DealerName);
+                            DataCell(t.Cell(), d.OrdersCount.ToString(), right: true);
+                            DataCell(t.Cell(), FormatVnd(d.NetRevenue), right: true);
+                            DataCell(t.Cell(), FormatVnd(d.GrossProfit), right: true);
+                            DataCell(t.Cell(), $"{d.GrossMarginPercent:N1}%", right: true);
+                        }
+                    });
+
+                    col.Item().Text($"2. TUỔI NỢ PHẢI THU (AR: {FormatVnd(r.Summary.TotalOutstandingAr)})").Bold().FontSize(10).FontColor(PdfTeal);
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(1.4f);
+                            c.RelativeColumn(2.2f);
+                            c.RelativeColumn(1.6f);
+                            c.RelativeColumn(1.6f);
+                            c.RelativeColumn(1);
+                        });
+                        t.Header(h =>
+                        {
+                            HeaderCell(h.Cell(), "Mã HĐ");
+                            HeaderCell(h.Cell(), "Khách hàng");
+                            HeaderCell(h.Cell(), "Dòng xe");
+                            HeaderCell(h.Cell(), "Còn nợ", right: true);
+                            HeaderCell(h.Cell(), "Tuổi nợ", right: true);
+                        });
+                        foreach (var a in r.ArItems.Take(10))
+                        {
+                            DataCell(t.Cell(), a.OrderCode, bold: true);
+                            DataCell(t.Cell(), a.CustomerName);
+                            DataCell(t.Cell(), a.Model);
+                            DataCell(t.Cell(), FormatVnd(a.Outstanding), right: true);
+                            DataCell(t.Cell(), $"{a.AgingDays} ngày", right: true);
+                        }
+                    });
+                });
+
+                page.Footer().AlignCenter().Text(t =>
+                {
+                    t.DefaultTextStyle(s => s.FontSize(8.5f).FontColor(PdfMuted));
+                    t.Span($"MiniSales BI · In lúc {DateTime.Now:dd/MM/yyyy HH:mm} · Trang ");
+                    t.CurrentPageNumber();
+                    t.Span(" / ");
+                    t.TotalPages();
+                });
+            });
+        }).GeneratePdf();
+    }
+
+    // ===== Master Data Exports =====
+    private async Task<(string Title, string[] Headers, List<string[]> Rows)?> LoadMasterExportDataAsync(string resource, string? q, CancellationToken ct)
+    {
+        var key = resource.Trim().ToLowerInvariant();
+        string kw = q?.Trim() ?? "";
+        bool Match(params string?[] vals) => string.IsNullOrEmpty(kw) || vals.Any(v => v != null && v.Contains(kw, StringComparison.OrdinalIgnoreCase));
+
+        switch (key)
+        {
+            case "customers":
+                var custs = (await db.MasterCustomers.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.Code).ToListAsync(ct))
+                    .Where(x => Match(x.Code, x.FullName, x.Phone, x.TaxCode)).ToList();
+                return ("DANH MỤC KHÁCH HÀNG B2C & B2B",
+                    ["Mã KH", "Loại", "Họ tên / Doanh nghiệp", "SĐT", "MST", "Tỉnh/TP", "Hạng", "Công nợ (đ)"],
+                    custs.Select(x => new[] { x.Code, x.CustomerType, x.FullName, x.Phone, x.TaxCode ?? "", x.Province, x.Tier, FormatVnd(x.CurrentDebt) }).ToList());
+
+            case "models":
+                var models = (await db.MasterModels.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.ModelCode).ToListAsync(ct))
+                    .Where(x => Match(x.ModelCode, x.ModelName, x.SpecCode, x.VariantName)).ToList();
+                return ("DANH MỤC DÒNG XE & PHIÊN BẢN",
+                    ["Mã Model", "Tên dòng xe", "Mã Spec", "Phân khúc", "Nhiên liệu", "Giá niêm yết", "Giá sàn", "VAT %"],
+                    models.Select(x => new[] { x.ModelCode, x.ModelName, x.SpecCode, x.Segment, x.FuelType, FormatVnd(x.BaseListPrice), FormatVnd(x.FloorPrice), $"{x.DefaultVatRate:0}%" }).ToList());
+
+            case "dealers":
+                var dealers = (await db.MasterDealers.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.DealerCode).ToListAsync(ct))
+                    .Where(x => Match(x.DealerCode, x.DealerName, x.Region, x.ChannelType)).ToList();
+                return ("DANH MỤC ĐẠI LÝ & SHOWROOM",
+                    ["Mã ĐL", "Tên Đại lý", "Kênh", "Khu vực", "Chuẩn", "Quản lý", "Hạn mức (đ)", "Công nợ (đ)"],
+                    dealers.Select(x => new[] { x.DealerCode, x.DealerName, x.ChannelType, x.Region, x.Tier, x.ManagerName ?? "", FormatVnd(x.CreditLimit), FormatVnd(x.CurrentReceivable) }).ToList());
+
+            case "sales-reps":
+                var reps = (await db.MasterSalesReps.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.StaffCode).ToListAsync(ct))
+                    .Where(x => Match(x.StaffCode, x.FullName, x.DealerCode, x.Title)).ToList();
+                return ("DANH MỤC TƯ VẤN BÁN HÀNG & HOA HỒNG",
+                    ["Mã NV", "Họ tên", "Đại lý", "Chức danh", "Hạng HH", "Hoa hồng %", "Quota (xe)", "CK tối đa %"],
+                    reps.Select(x => new[] { x.StaffCode, x.FullName, x.DealerCode, x.Title, x.CommissionTier, $"{x.BaseCommissionRate:0.0}%", x.MonthlyUnitQuota.ToString(), $"{x.MaxDiscountPercent:0}%" }).ToList());
+
+            case "price-rules":
+                var rules = (await db.MasterPriceRules.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.RuleCode).ToListAsync(ct))
+                    .Where(x => Match(x.RuleCode, x.RuleName, x.PolicyCode, x.ModelCode)).ToList();
+                return ("BẢNG GIÁ & QUY TẮC CHIẾT KHẤU",
+                    ["Mã Quy tắc", "Tên bảng giá", "Chính sách", "Model", "Giá bán lẻ", "Giá bán buôn", "Max TVBH %", "Max TP %"],
+                    rules.Select(x => new[] { x.RuleCode, x.RuleName, x.PolicyCode, x.ModelCode, FormatVnd(x.RetailListPrice), FormatVnd(x.WholesalePrice), $"{x.MaxRepDiscountPercent:0}%", $"{x.MaxManagerDiscountPercent:0}%" }).ToList());
+
+            case "vins":
+                var vins = (await db.MasterVinUnits.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.Vin).ToListAsync(ct))
+                    .Where(x => Match(x.Vin, x.ModelName, x.WarehouseName, x.UnitStatus)).ToList();
+                return ("KHO SỐ KHUNG (VIN) & KIỂM ĐỊNH PDI",
+                    ["Số khung VIN", "Dòng xe", "Màu sắc", "Kho bãi", "Năm SX", "Trạng thái", "PDI", "Đơn giữ"],
+                    vins.Select(x => new[] { x.Vin, x.ModelName, x.ColorName, x.WarehouseName, x.ManufactureYear.ToString(), x.UnitStatus, x.PdiStatus, x.ReservedOrderCode ?? "—" }).ToList());
+
+            default:
+                return null;
+        }
+    }
+
+    public async Task<(byte[] Bytes, string FileName)?> ExportMasterWorkbookAsync(string resource, string? q = null, CancellationToken ct = default)
+    {
+        var data = await LoadMasterExportDataAsync(resource, q, ct);
+        if (data is null) return null;
+        var (title, headers, rows) = data.Value;
+        using var wb = new XLWorkbook();
+        var widths = Enumerable.Repeat(20.0, headers.Length).ToArray();
+        var ws = CreateSheet(wb, resource.Replace("-", "_"), headers, widths);
+        int row = 2;
+        foreach (var r in rows)
+        {
+            for (int c = 0; c < headers.Length; c++)
+                ws.Cell(row, c + 1).Value = r[c];
+            StyleDataRow(ws, row++, headers.Length);
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return (ms.ToArray(), $"minisales-master-{resource}.xlsx");
+    }
+
+    public async Task<(byte[] Bytes, string FileName)?> ExportMasterPdfAsync(string resource, string? q = null, CancellationToken ct = default)
+    {
+        var data = await LoadMasterExportDataAsync(resource, q, ct);
+        if (data is null) return null;
+        var (title, headers, rows) = data.Value;
+        var bytes = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(24);
+                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#0F172A"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text(title).Bold().FontSize(12).FontColor(PdfTeal);
+                        r.ConstantItem(180).AlignRight().Text($"Tổng: {rows.Count} bản ghi · {DateTime.Now:dd/MM/yyyy}").FontSize(8.5f).FontColor(PdfMuted);
+                    });
+                    col.Item().PaddingTop(5).LineHorizontal(1.2f).LineColor(PdfTeal);
+                });
+
+                page.Content().PaddingTop(8).Table(t =>
+                {
+                    t.ColumnsDefinition(c =>
+                    {
+                        for (int i = 0; i < headers.Length; i++) c.RelativeColumn();
+                    });
+                    t.Header(h =>
+                    {
+                        foreach (var hd in headers) HeaderCell(h.Cell(), hd);
+                    });
+                    foreach (var r in rows.Take(60))
+                    {
+                        foreach (var cell in r) DataCell(t.Cell(), cell);
+                    }
+                });
+
+                page.Footer().AlignCenter().Text(t =>
+                {
+                    t.DefaultTextStyle(s => s.FontSize(8f).FontColor(PdfMuted));
+                    t.Span($"MiniSales Master Data ({resource}) · Trang ");
+                    t.CurrentPageNumber();
+                    t.Span(" / ");
+                    t.TotalPages();
+                });
+            });
+        }).GeneratePdf();
+        return (bytes, $"minisales-master-{resource}.pdf");
+    }
 }

@@ -16,8 +16,8 @@ public record CreateDealerOrderItemDto(
 public record CreateDealerOrderDto(
     string DealerCode,
     string? DealerName,
-    string? OrderType, // "Plan" | "Unplan"
-    string OrderMonth, // "yyyy-MM"
+    string? OrderType,
+    string OrderMonth,
     string? SalesPolicyCode,
     string? Remark,
     List<CreateDealerOrderItemDto>? Items
@@ -34,18 +34,13 @@ public record ApproveDealerOrderDto(
     string? Remark
 );
 
-public record RejectDealerOrderDto(
-    string Reason
-);
-
-public record CancelDealerOrderDto(
-    string? Reason
-);
+public record RejectDealerOrderDto(string Reason);
+public record CancelDealerOrderDto(string? Reason);
 
 public interface IDealerOrderService
 {
     Task<object> CreateAsync(CreateDealerOrderDto dto);
-    Task<object> ListAsync(string? status, string? dealer, string? orderType, string? month);
+    Task<object> ListAsync(string? status, string? dealer, string? orderType, string? month, int page = 1, int pageSize = 500);
     Task<object?> DetailAsync(string orderNo);
     Task<object?> Approve1Async(string orderNo, ApproveDealerOrderDto? dto);
     Task<object?> Approve2Async(string orderNo);
@@ -57,6 +52,15 @@ public interface IDealerOrderService
 public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) : IDealerOrderService
 {
     private Guid Org => tenant.OrgId;
+
+    private void AddAudit(string code, string action, string? fromSt, string? toSt, string detail)
+    {
+        db.AuditLogs.Add(new AuditLog
+        {
+            OrgId = Org, EntityType = "DealerOrder", EntityCode = code, Action = action,
+            FromStatus = fromSt, ToStatus = toSt, Actor = "b2b-planner", Detail = detail, CreatedAt = DateTime.Now
+        });
+    }
 
     public async Task<object> CreateAsync(CreateDealerOrderDto dto)
     {
@@ -74,11 +78,9 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
 
         var policy = dto.SalesPolicyCode?.Trim();
         if (string.IsNullOrWhiteSpace(policy))
-        {
             policy = orderType == DealerOrderType.Plan ? "CSC" : "STANDARD";
-        }
 
-        var orderNo = "ORD" + DateTime.Now.ToString("yyMMddHHmmss");
+        var orderNo = CodeGen.Next("ORD");
         var items = new List<DealerOrderItem>();
         int totalQty = 0;
         decimal totalAmount = 0m;
@@ -109,12 +111,15 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             });
         }
 
+        var dealerCode = dto.DealerCode.Trim().ToUpperInvariant();
+        var masterDealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == dealerCode);
+
         var order = new DealerOrder
         {
             OrgId = Org,
             OrderNo = orderNo,
-            DealerCode = dto.DealerCode.Trim().ToUpperInvariant(),
-            DealerName = string.IsNullOrWhiteSpace(dto.DealerName) ? dto.DealerCode.Trim() : dto.DealerName.Trim(),
+            DealerCode = dealerCode,
+            DealerName = !string.IsNullOrWhiteSpace(dto.DealerName) ? dto.DealerName.Trim() : (masterDealer?.DealerName ?? dealerCode),
             OrderType = orderType,
             OrderMonth = orderMonth,
             SalesPolicyCode = policy,
@@ -127,6 +132,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         };
 
         db.DealerOrders.Add(order);
+        AddAudit(orderNo, "Create", null, order.Status.ToString(), $"Đại lý {dealerCode} đặt {totalQty} xe ({totalAmount:N0} đ)");
         await db.SaveChangesAsync();
 
         return new
@@ -145,7 +151,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         };
     }
 
-    public async Task<object> ListAsync(string? status, string? dealer, string? orderType, string? month)
+    public async Task<object> ListAsync(string? status, string? dealer, string? orderType, string? month, int page = 1, int pageSize = 500)
     {
         var q = db.DealerOrders.Where(x => x.OrgId == Org);
 
@@ -158,7 +164,11 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         if (!string.IsNullOrWhiteSpace(month))
             q = q.Where(x => x.OrderMonth == month.Trim());
 
-        var items = await q.OrderByDescending(x => x.Id).Take(500).Select(x => new
+        var totalCount = await q.CountAsync();
+        var size = Math.Clamp(pageSize, 1, 500);
+        var pg = Math.Max(1, page);
+
+        var items = await q.OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
         {
             x.OrderNo,
             x.DealerCode,
@@ -174,7 +184,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             x.Approved2At
         }).ToListAsync();
 
-        return new { count = items.Count, items };
+        return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }
 
     private async Task<DealerOrder?> GetByNo(string orderNo)
@@ -230,9 +240,11 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         if (item.Status != DealerOrderStatus.Pending)
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} không ở trạng thái Chờ duyệt (hiện tại: {item.Status}).");
 
-        // Cập nhật số lượng duyệt từng dòng xe nếu có danh sách chỉ định
         if (dto?.ItemQuantities is not null && dto.ItemQuantities.Count > 0)
         {
+            foreach (var line in item.Items)
+                line.ApprovedQuantity = line.RequestedQuantity;
+
             foreach (var approvedLine in dto.ItemQuantities)
             {
                 var matched = item.Items.FirstOrDefault(i =>
@@ -250,13 +262,16 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         }
         else
         {
-            // Mặc định duyệt 100% số lượng đặt nếu không chỉ định cắt giảm
             foreach (var line in item.Items)
-            {
                 line.ApprovedQuantity = line.RequestedQuantity;
-            }
         }
 
+        // Recalculate item & header totals immediately in DB
+        foreach (var line in item.Items)
+            line.TotalAmount = line.ApprovedQuantity * line.UnitPrice;
+
+        item.TotalQuantity = item.Items.Sum(i => i.ApprovedQuantity);
+        item.TotalAmount = item.Items.Sum(i => i.TotalAmount);
         item.Status = DealerOrderStatus.Approved1;
         item.Approved1At = DateTime.Now;
         if (!string.IsNullOrWhiteSpace(dto?.Remark))
@@ -266,6 +281,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
                 : $"{item.Remark} | Duyệt C1: {dto.Remark.Trim()}";
         }
 
+        AddAudit(item.OrderNo, "Approve1", "Pending", "Approved1", $"Duyệt C1: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
         await db.SaveChangesAsync();
 
         return new
@@ -274,12 +290,15 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             item.DealerCode,
             status = item.Status.ToString(),
             item.Approved1At,
+            item.TotalQuantity,
+            item.TotalAmount,
             approvedItems = item.Items.Select(i => new
             {
                 i.Model,
                 i.ColorCode,
                 i.RequestedQuantity,
-                i.ApprovedQuantity
+                i.ApprovedQuantity,
+                i.TotalAmount
             }).ToList()
         };
     }
@@ -292,8 +311,15 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         if (item.Status != DealerOrderStatus.Approved1)
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} phải qua Duyệt cấp 1 (Approved1) trước khi chốt duyệt cấp 2 (hiện tại: {item.Status}).");
 
+        foreach (var line in item.Items)
+            line.TotalAmount = line.ApprovedQuantity * line.UnitPrice;
+
+        item.TotalQuantity = item.Items.Sum(i => i.ApprovedQuantity);
+        item.TotalAmount = item.Items.Sum(i => i.TotalAmount);
         item.Status = DealerOrderStatus.Approved2;
         item.Approved2At = DateTime.Now;
+
+        AddAudit(item.OrderNo, "Approve2", "Approved1", "Approved2", $"Chốt duyệt C2: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
         await db.SaveChangesAsync();
 
         return new
@@ -302,8 +328,8 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             item.DealerCode,
             status = item.Status.ToString(),
             item.Approved2At,
-            totalQuantity = item.Items.Sum(i => i.ApprovedQuantity),
-            totalAmount = item.Items.Sum(i => i.ApprovedQuantity * i.UnitPrice)
+            totalQuantity = item.TotalQuantity,
+            totalAmount = item.TotalAmount
         };
     }
 
@@ -318,8 +344,10 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         if (item.Status != DealerOrderStatus.Pending && item.Status != DealerOrderStatus.Approved1)
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} ở trạng thái {item.Status} — không thể từ chối.");
 
+        var prev = item.Status.ToString();
         item.Status = DealerOrderStatus.Rejected;
         item.RejectReason = dto.Reason.Trim();
+        AddAudit(item.OrderNo, "Reject", prev, "Rejected", item.RejectReason);
         await db.SaveChangesAsync();
 
         return new
@@ -340,6 +368,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         if (item.Status == DealerOrderStatus.Cancelled)
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} đã bị hủy trước đó.");
 
+        var prev = item.Status.ToString();
         item.Status = DealerOrderStatus.Cancelled;
         item.CancelledAt = DateTime.Now;
         if (!string.IsNullOrWhiteSpace(dto?.Reason))
@@ -347,6 +376,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
                 ? $"[Hủy: {dto.Reason.Trim()}]"
                 : $"{item.Remark} [Hủy: {dto.Reason.Trim()}]";
 
+        AddAudit(item.OrderNo, "Cancel", prev, "Cancelled", dto?.Reason ?? "Hủy đơn đặt hàng đại lý");
         await db.SaveChangesAsync();
 
         return new
