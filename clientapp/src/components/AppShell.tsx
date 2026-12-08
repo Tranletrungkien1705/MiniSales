@@ -42,43 +42,50 @@ interface NavItem {
   icon: React.ReactNode;
 }
 
+const TIER_1 = '1. Đầu vào & Báo giá (B1–B2)';
+const TIER_2 = '2. Duyệt CK, HĐ & VIN (B3–B5)';
+const TIER_3 = '3. Giao xe, Tài chính & BI (B6–B7)';
+const TIER_4 = '4. Danh mục Master Data (13)';
+
 const NAV_ITEMS: NavItem[] = [
-  { path: '/', label: 'Bảng điều hành Bán hàng', group: 'Tổng quan & BI', icon: <LayoutDashboard size={15} /> },
-  { path: '/reports/bi', label: 'Báo cáo BI (8 Góc nhìn)', group: 'Tổng quan & BI', icon: <BarChart3 size={15} /> },
-  { path: '/sla-alerts', label: 'Trung tâm SLA Tự động', group: 'Tổng quan & BI', icon: <BellRing size={15} /> },
-  { path: '/audit', label: 'Nhật ký Kiểm toán', group: 'Tổng quan & BI', icon: <History size={15} /> },
+  { path: '/', label: 'Bảng điều hành O2C (7 Bước)', group: TIER_1, icon: <LayoutDashboard size={15} /> },
+  { path: '/leads', label: 'B1 · Lead & Hồ sơ Khách hàng', group: TIER_1, icon: <Users size={15} /> },
+  { path: '/quotations', label: 'B2 · Báo giá & Dự toán Lăn bánh', group: TIER_1, icon: <FileText size={15} /> },
 
-  { path: '/leads', label: 'Khách hàng tiềm năng (Lead)', group: 'Quy trình Lead-to-Cash', icon: <Users size={15} /> },
-  { path: '/quotations', label: 'Báo giá bán xe (CK >10%)', group: 'Quy trình Lead-to-Cash', icon: <FileText size={15} /> },
-  { path: '/contracts', label: 'Hợp đồng mua bán (HĐMB)', group: 'Quy trình Lead-to-Cash', icon: <ClipboardCheck size={15} /> },
-  { path: '/orders', label: 'Đơn bán hàng & Thu tiền', group: 'Quy trình Lead-to-Cash', icon: <ShoppingBag size={15} /> },
-  { path: '/bank-loans', label: 'Hồ sơ Vay & Bảo lãnh NH', group: 'Quy trình Lead-to-Cash', icon: <Landmark size={15} /> },
-  { path: '/refunds', label: 'Phiếu chi Hoàn cọc', group: 'Quy trình Lead-to-Cash', icon: <RotateCcw size={15} /> },
-  { path: '/invoices', label: 'Hóa đơn GTGT (TT78 & NĐ70)', group: 'Quy trình Lead-to-Cash', icon: <Receipt size={15} /> },
+  { path: '/approvals', label: 'B3 · Duyệt CK & Hạn mức ĐL', group: TIER_2, icon: <Award size={15} /> },
+  { path: '/contracts', label: 'B4 · Ký Hợp đồng HĐMB', group: TIER_2, icon: <ClipboardCheck size={15} /> },
+  { path: '/orders', label: 'B4 · Đơn bán hàng & Thu Cọc', group: TIER_2, icon: <ShoppingBag size={15} /> },
+  { path: '/vin-allocation', label: 'B5 · Phân bổ VIN & Kiểm tra PDI', group: TIER_2, icon: <KeyRound size={15} /> },
+  { path: '/refunds', label: 'Phiếu chi Hoàn cọc', group: TIER_2, icon: <RotateCcw size={15} /> },
 
-  { path: '/delivery-orders', label: 'Lệnh giao xe & VIN (DO)', group: 'Giao nhận & Đại lý B2B', icon: <Truck size={15} /> },
-  { path: '/dealer-orders', label: 'Đơn đặt hàng Đại lý B2B', group: 'Giao nhận & Đại lý B2B', icon: <Layers size={15} /> },
+  { path: '/delivery-orders', label: 'B6 · Lệnh Giao xe (DO)', group: TIER_3, icon: <Truck size={15} /> },
+  { path: '/dealer-orders', label: 'B6 · Đơn Đại lý B2B (C1/C2)', group: TIER_3, icon: <Layers size={15} /> },
+  { path: '/bank-loans', label: 'B6 · Hồ sơ Vay & Bảo lãnh NH', group: TIER_3, icon: <Landmark size={15} /> },
+  { path: '/invoices', label: 'B6 · Hóa đơn GTGT (TT78/NĐ70)', group: TIER_3, icon: <Receipt size={15} /> },
+  { path: '/reports/bi', label: 'B7 · Báo cáo Doanh thu P&L & BI', group: TIER_3, icon: <BarChart3 size={15} /> },
+  { path: '/sla-alerts', label: 'Trung tâm SLA Tự động', group: TIER_3, icon: <BellRing size={15} /> },
+  { path: '/audit', label: 'Nhật ký Kiểm toán', group: TIER_3, icon: <History size={15} /> },
 
-  { path: '/masters/customers', label: 'Khách hàng B2C / B2B', group: 'Danh mục Master', icon: <Users size={15} /> },
-  { path: '/masters/models', label: 'Dòng xe & Phiên bản', group: 'Danh mục Master', icon: <Car size={15} /> },
-  { path: '/masters/colors', label: 'Bảng màu Ngoại/Nội thất', group: 'Danh mục Master', icon: <Palette size={15} /> },
-  { path: '/masters/dealers', label: 'Đại lý & Showroom', group: 'Danh mục Master', icon: <Building2 size={15} /> },
-  { path: '/masters/sales-reps', label: 'TVBH & Bậc hoa hồng', group: 'Danh mục Master', icon: <UserCheck size={15} /> },
-  { path: '/masters/price-rules', label: 'Bảng giá & Quy tắc CK', group: 'Danh mục Master', icon: <Tag size={15} /> },
-  { path: '/masters/promotions', label: 'Khuyến mãi & Ngân sách', group: 'Danh mục Master', icon: <Award size={15} /> },
-  { path: '/masters/vins', label: 'Kho Số khung (VIN)', group: 'Danh mục Master', icon: <KeyRound size={15} /> },
-  { path: '/masters/warehouses', label: 'Kho bãi & Điểm tập kết', group: 'Danh mục Master', icon: <Warehouse size={15} /> },
-  { path: '/masters/transporters', label: 'Đơn vị Vận tải 3PL', group: 'Danh mục Master', icon: <Truck size={15} /> },
-  { path: '/masters/banks', label: 'Đối tác Ngân hàng', group: 'Danh mục Master', icon: <Landmark size={15} /> },
-  { path: '/masters/payment-methods', label: 'Phương thức Thanh toán', group: 'Danh mục Master', icon: <CreditCard size={15} /> },
-  { path: '/masters/invoice-series', label: 'Dải số HĐĐT TT78', group: 'Danh mục Master', icon: <Receipt size={15} /> },
+  { path: '/masters/customers', label: 'Khách hàng B2C / B2B', group: TIER_4, icon: <Users size={15} /> },
+  { path: '/masters/models', label: 'Dòng xe & Phiên bản', group: TIER_4, icon: <Car size={15} /> },
+  { path: '/masters/colors', label: 'Bảng màu Ngoại/Nội thất', group: TIER_4, icon: <Palette size={15} /> },
+  { path: '/masters/dealers', label: 'Đại lý & Showroom', group: TIER_4, icon: <Building2 size={15} /> },
+  { path: '/masters/sales-reps', label: 'TVBH & Bậc hoa hồng', group: TIER_4, icon: <UserCheck size={15} /> },
+  { path: '/masters/price-rules', label: 'Bảng giá & Quy tắc CK', group: TIER_4, icon: <Tag size={15} /> },
+  { path: '/masters/promotions', label: 'Khuyến mãi & Ngân sách', group: TIER_4, icon: <Award size={15} /> },
+  { path: '/masters/vins', label: 'Kho Số khung (VIN)', group: TIER_4, icon: <KeyRound size={15} /> },
+  { path: '/masters/warehouses', label: 'Kho bãi & Điểm tập kết', group: TIER_4, icon: <Warehouse size={15} /> },
+  { path: '/masters/transporters', label: 'Đơn vị Vận tải 3PL', group: TIER_4, icon: <Truck size={15} /> },
+  { path: '/masters/banks', label: 'Đối tác Ngân hàng', group: TIER_4, icon: <Landmark size={15} /> },
+  { path: '/masters/payment-methods', label: 'Phương thức Thanh toán', group: TIER_4, icon: <CreditCard size={15} /> },
+  { path: '/masters/invoice-series', label: 'Dải số HĐĐT TT78', group: TIER_4, icon: <Receipt size={15} /> },
 ];
 
 const TOP_GROUPS = [
-  { label: 'Tổng quan & BI', path: '/' },
-  { label: 'Lead-to-Cash', path: '/leads' },
-  { label: 'Giao xe & B2B', path: '/delivery-orders' },
-  { label: 'Danh mục Master', path: '/masters/models' },
+  { label: '1. Đầu vào (B1–B2)', path: '/' },
+  { label: '2. Duyệt & VIN (B3–B5)', path: '/approvals' },
+  { label: '3. Tài chính & P&L (B6–B7)', path: '/delivery-orders' },
+  { label: '4. Master Data (13)', path: '/masters/models' },
 ];
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -86,6 +93,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
+  const [masterExpanded, setMasterExpanded] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [consentOpen, setConsentOpen] = useState(false);
@@ -178,9 +186,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               to={g.path}
               className={() =>
                 `vc-top-tab ${
-                  (g.path === '/' && (location.pathname === '/' || location.pathname.startsWith('/reports') || location.pathname === '/audit' || location.pathname === '/sla-alerts')) ||
-                  (g.path === '/leads' && ['/leads', '/quotations', '/contracts', '/orders', '/bank-loans', '/refunds', '/invoices'].includes(location.pathname)) ||
-                  (g.path === '/delivery-orders' && ['/delivery-orders', '/dealer-orders'].includes(location.pathname)) ||
+                  (g.path === '/' && ['/', '/leads', '/quotations'].includes(location.pathname)) ||
+                  (g.path === '/approvals' && ['/approvals', '/contracts', '/orders', '/vin-allocation', '/refunds'].includes(location.pathname)) ||
+                  (g.path === '/delivery-orders' && ['/delivery-orders', '/dealer-orders', '/bank-loans', '/invoices', '/reports/bi', '/sla-alerts', '/audit'].includes(location.pathname)) ||
                   (g.path === '/masters/models' && location.pathname.startsWith('/masters'))
                     ? 'active'
                     : ''
@@ -257,23 +265,39 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           <div className="vc-subnav">
-            {groupedNav.map((grp) => (
-              <div key={grp.group}>
-                <div className="vc-nav-group">{grp.group}</div>
-                {grp.items.map((item) => (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
-                    title={item.label}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            ))}
+            {groupedNav.map((grp) => {
+              const isTier4 = grp.group === TIER_4;
+              const isExpanded = !isTier4 || masterExpanded || Boolean(navSearch.trim()) || location.pathname.startsWith('/masters');
+              return (
+                <div key={grp.group}>
+                  {isTier4 ? (
+                    <button
+                      type="button"
+                      className="vc-nav-group"
+                      style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: 8 }}
+                      onClick={() => setMasterExpanded((v) => !v)}
+                    >
+                      <span>{grp.group}</span>
+                      <span>{isExpanded ? '▾' : '▸'}</span>
+                    </button>
+                  ) : (
+                    <div className="vc-nav-group">{grp.group}</div>
+                  )}
+                  {isExpanded && grp.items.map((item) => (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      end={item.path === '/'}
+                      className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
+                      title={item.label}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              );
+            })}
           </div>
 
           <div className="vc-sidebar-foot">

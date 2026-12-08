@@ -482,6 +482,24 @@ export const OrdersPage: React.FC = () => {
                 </select>
               </div>
               <div style={{ gridColumn: '1 / -1' }}><label>Mã chứng từ / RefNo *</label><input required value={payModal.refNo} onChange={(e) => setPayModal({ ...payModal, refNo: e.target.value })} /></div>
+              {(payModal.methodCode === 'VietQR' || payModal.methodCode === 'BankTransfer') && (
+                <div style={{ gridColumn: '1 / -1', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 10, padding: 12, display: 'flex', gap: 12, alignItems: 'center' }}>
+                  <svg width="64" height="64" viewBox="0 0 64 64" aria-label="VietQR Deposit">
+                    <rect width="64" height="64" rx="6" fill="#fff" stroke="#0284c7" strokeWidth="2" />
+                    <rect x="8" y="8" width="16" height="16" fill="#0f172a" />
+                    <rect x="40" y="8" width="16" height="16" fill="#0f172a" />
+                    <rect x="8" y="40" width="16" height="16" fill="#0f172a" />
+                    <rect x="28" y="28" width="8" height="8" fill="#0284c7" />
+                    <rect x="40" y="32" width="14" height="6" fill="#0f172a" />
+                    <rect x="30" y="42" width="18" height="14" fill="#0f172a" />
+                  </svg>
+                  <div style={{ fontSize: 12 }}>
+                    <div style={{ fontWeight: 700, color: '#0369a1' }}>Mã VietQR Thu Cọc / Thanh toán Showroom</div>
+                    <div>NH Techcombank · STK: <strong className="mono">1903888999001</strong></div>
+                    <div>Số tiền: <strong>{fmtMoney(payModal.amount)}</strong> · ND: <strong className="mono">{payModal.refNo || `COC ${payModal.code}`}</strong></div>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setPayModal(null)}>Hủy</button>

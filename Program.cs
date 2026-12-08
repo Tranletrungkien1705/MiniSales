@@ -49,7 +49,7 @@ builder.Services.AddVinaCorePlatform(opts =>
         BotName: "SalesCopilot",
         SystemCode: "MiniSales",
         RoleTitle: "Trợ lý Bán xe · TVBH & Trưởng phòng KD",
-        WelcomeMessage: "Xin chào! Tôi là SalesCopilot của MiniSales. Tôi có thể kiểm tra tồn kho VIN, tính báo giá & ngưỡng CK >10%, tạo Lead hoặc lập Đơn bán hàng (luôn có Thẻ Xác Nhận trước khi ghi DB).",
+        WelcomeMessage: "Xin chào! Tôi là SalesCopilot (Gemini 3.5 Flash AI v1.2.0) của MiniSales. Tôi hỗ trợ trọn luồng O2C 7 bước: Lead → Báo giá lăn bánh & CK >10% → Duyệt hạn mức → HĐMB/Cọc → Phân bổ VIN/PDI → Lệnh giao xe DO & HĐĐT TT78 → Báo cáo P&L.",
         SuggestedPrompts:
         [
             "Kiểm tra tồn kho xe Tucson",
@@ -58,7 +58,7 @@ builder.Services.AddVinaCorePlatform(opts =>
             "Lập đơn bán hàng cho chị Lan 0912345678 xe Creta",
             "Xem báo cáo KPI doanh số"
         ],
-        SystemInstruction: "Ưu tiên gọi công cụ kiểm tra tồn kho, tính báo giá CK >10%, tạo lead/đơn hàng hoặc KPI doanh số.");
+        SystemInstruction: "Bạn vận hành theo Luồng O2C Ô tô 7 bước (B1 Tiếp nhận Lead -> B2 Báo giá & Dự toán lăn bánh -> B3 Duyệt CK >10% & Hạn mức Đại lý -> B4 Ký HĐMB & Thu cọc -> B5 Phân bổ VIN & Kiểm tra PDI -> B6 Lệnh Giao xe DO, Vay NH & HĐĐT TT78 -> B7 Bàn giao & P&L). Ưu tiên gọi tool thực tế; mọi thao tác ghi DB phải qua Thẻ Xác Nhận.");
 });
 builder.Services.AddHttpClient();
 

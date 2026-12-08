@@ -790,6 +790,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             .Select(g => new { model = g.Key, count = g.Count(), revenue = g.Sum(x => (double)x.NetPrice) })
             .OrderByDescending(x => x.revenue)
             .ToListAsync();
+        var activeOrderStatuses = new[] { SalesStatus.Draft, SalesStatus.Signed, SalesStatus.Deposited, SalesStatus.BankPending, SalesStatus.Paid };
         return new
         {
             total = await q.CountAsync(),
@@ -802,9 +803,18 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             revenueDelivered = (await q.Where(x => x.Status == SalesStatus.Delivered || x.Status == SalesStatus.Closed).Select(x => x.NetPrice).ToListAsync()).Sum(),
             totalReceivable = (await q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Delivered && x.Status != SalesStatus.Closed).Select(x => x.NetPrice - x.Paid).ToListAsync()).Sum(),
             leads = await db.Leads.CountAsync(x => x.OrgId == Org),
+            leadsActive = await db.Leads.CountAsync(x => x.OrgId == Org && (x.Status == LeadStatus.New || x.Status == LeadStatus.Contacted || x.Status == LeadStatus.Qualified)),
             quotations = await db.Quotations.CountAsync(x => x.OrgId == Org),
             pendingQuoteApprovals = await db.Quotations.CountAsync(x => x.OrgId == Org && x.Status == QuotationStatus.PendingApproval),
             contracts = await db.Contracts.CountAsync(x => x.OrgId == Org),
+            contractsPending = await db.Contracts.CountAsync(x => x.OrgId == Org && (x.Status == SalesContractStatus.Draft || x.Status == SalesContractStatus.Signed)),
+            ordersAwaitingVin = await q.CountAsync(x => activeOrderStatuses.Contains(x.Status) && (x.Vin == null || x.Vin == "")),
+            vinsAvailable = await db.MasterVinUnits.CountAsync(x => x.OrgId == Org && x.UnitStatus == "Available"),
+            vinsPdiFailed = await db.MasterVinUnits.CountAsync(x => x.OrgId == Org && x.PdiStatus != "Passed"),
+            doPending = await db.DeliveryOrders.CountAsync(x => x.OrgId == Org && (x.Status == DeliveryOrderStatus.Pending || x.Status == DeliveryOrderStatus.Approved || x.Status == DeliveryOrderStatus.InTransit)),
+            bankLoansOpen = await db.BankLoans.CountAsync(x => x.OrgId == Org && x.Status != "Disbursed" && x.Status != "Rejected"),
+            dealerCreditHold = await db.DealerOrders.CountAsync(x => x.OrgId == Org && (x.Status == DealerOrderStatus.Pending || x.Status == DealerOrderStatus.CreditHold || x.Status == DealerOrderStatus.Approved1)),
+            openSlaAlerts = await db.SlaAlerts.CountAsync(x => x.OrgId == Org && x.Status == "Open"),
             invoices = await db.Invoices.CountAsync(x => x.OrgId == Org && x.Status == InvoiceStatus.Issued),
             byModel
         };

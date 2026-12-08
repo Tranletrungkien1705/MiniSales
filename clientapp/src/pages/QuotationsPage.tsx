@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, FileSpreadsheet, Plus, Printer, Trash2 } from 'lucide-react';
+import { AlertTriangle, Calculator, FileSpreadsheet, Plus, Printer, Trash2 } from 'lucide-react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
@@ -37,6 +37,60 @@ export const QuotationsPage: React.FC = () => {
 
   const [rejectModal, setRejectModal] = useState<{ quoteNo: string; reason: string } | null>(null);
   const [convertModal, setConvertModal] = useState<{ quoteNo: string; vin: string; channel: string } | null>(null);
+
+  // B2 Rolling-Price & Installment Estimator sub-view
+  const [subView, setSubView] = useState<'list' | 'estimator'>('list');
+  const [models, setModels] = useState<any[]>([]);
+  const [banks, setBanks] = useState<any[]>([]);
+  const [est, setEst] = useState({
+    modelName: 'Tucson 2.0 Đặc Biệt',
+    specCode: 'TUC-SPE',
+    fuelType: 'Gasoline',
+    listPrice: 939000000,
+    discount: 20000000,
+    accessories: 10000000,
+    province: 'HN',
+    downPct: 20,
+    ratePct: 7.9,
+    termMonths: 60,
+  });
+
+  useEffect(() => {
+    Promise.all([
+      apiFetch<any>('/api/v1/masters/models?page=1&pageSize=50', {}, () => openLogin()).catch(() => ({ items: [] })),
+      apiFetch<any>('/api/v1/masters/banks?page=1&pageSize=30', {}, () => openLogin()).catch(() => ({ items: [] })),
+    ]).then(([mRes, bRes]) => {
+      setModels(mRes.items || []);
+      setBanks(bRes.items || []);
+    });
+  }, []);
+
+  const estFinalPrice = Math.max(0, est.listPrice - est.discount);
+  const estLptbRate = est.fuelType === 'EV' ? 0 : est.province === 'HN' || est.province === 'HP' || est.province === 'QN' ? 0.12 : 0.10;
+  const estLptb = Math.round(est.listPrice * estLptbRate);
+  const estPlateFee = est.province === 'HN' || est.province === 'HCM' ? 20000000 : 1000000;
+  const estFixedFees = 1560000 + 340000 + 480700 + Math.round(estFinalPrice * 0.015);
+  const estTotalRolling = estFinalPrice + estLptb + estPlateFee + estFixedFees + est.accessories;
+  const estDownPay = Math.round(estTotalRolling * (est.downPct / 100));
+  const estLoanAmt = Math.max(0, estTotalRolling - estDownPay);
+  const estMonthlyRate = est.ratePct / 100 / 12;
+  const estMonthlyPay = est.termMonths > 0 && estMonthlyRate > 0
+    ? Math.round((estLoanAmt * estMonthlyRate * Math.pow(1 + estMonthlyRate, est.termMonths)) / (Math.pow(1 + estMonthlyRate, est.termMonths) - 1))
+    : Math.round(estLoanAmt / Math.max(1, est.termMonths));
+
+  const pushEstimatorToQuote = () => {
+    setLines([{
+      model: est.modelName,
+      specCode: est.specCode || 'STD',
+      colorCode: 'Trắng',
+      quantity: 1,
+      unitPrice: est.listPrice,
+      discountAmount: est.discount,
+      promoAmount: 0,
+    }]);
+    setNote(`Dự toán lăn bánh ${est.province}: ${fmtMoney(estTotalRolling)} (LPTB ${Math.round(estLptbRate * 100)}%, vay ${100 - est.downPct}% / ${est.termMonths}th)`);
+    setCreateOpen(true);
+  };
 
   const load = async (pg = page, sz = pageSize) => {
     try {
@@ -189,10 +243,16 @@ export const QuotationsPage: React.FC = () => {
     <div className="card">
       <div className="card-header">
         <div>
-          <h2 className="card-title">Báo giá Bán xe Đa dòng &amp; Kiểm soát Chiết khấu (&gt;10% Guard)</h2>
-          <div className="muted">Chiết khấu vượt 10% bắt buộc trình duyệt &amp; phê duyệt trước khi gửi khách hoặc chốt hợp đồng</div>
+          <h2 className="card-title">B2 · Báo giá Bán xe Đa dòng &amp; Dự toán Lăn bánh VN 2026</h2>
+          <div className="muted">Tính lăn bánh theo Tỉnh/Thành (LPTB 12%/10%/BEV 0%), trả góp NH &amp; kiểm soát Chiết khấu (&gt;10% Guard)</div>
         </div>
         <div className="row">
+          <button type="button" className={`btn sm ${subView === 'list' ? '' : 'ghost'}`} onClick={() => setSubView('list')}>
+            Danh sách Báo giá ({totalCount})
+          </button>
+          <button type="button" className={`btn sm ${subView === 'estimator' ? '' : 'ghost'}`} onClick={() => setSubView('estimator')}>
+            <Calculator size={14} /> Dự toán Lăn bánh &amp; Trả góp
+          </button>
           <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
           <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
@@ -201,7 +261,98 @@ export const QuotationsPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="filter-bar">
+      {subView === 'estimator' ? (
+        <div style={{ marginTop: 8 }}>
+          <div className="grid-2" style={{ gap: 16 }}>
+            <div className="card" style={{ marginBottom: 0, background: 'var(--surface-subtle)' }}>
+              <h3 className="card-title" style={{ marginBottom: 12 }}>Thông số Xe &amp; Phương án Tài chính</h3>
+              <div className="form-grid">
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label>Chọn Dòng xe từ Danh mục Master</label>
+                  <select
+                    value={est.modelName}
+                    onChange={(e) => {
+                      const m = models.find((x) => x.modelName === e.target.value);
+                      setEst((p) => ({
+                        ...p,
+                        modelName: e.target.value,
+                        specCode: m?.specCode || p.specCode,
+                        fuelType: m?.fuelType || 'Gasoline',
+                        listPrice: m?.baseListPrice || p.listPrice,
+                      }));
+                    }}
+                  >
+                    {models.length === 0 && <option value="Tucson 2.0 Đặc Biệt">Tucson 2.0 Đặc Biệt</option>}
+                    {models.map((m) => (
+                      <option key={m.id || m.specCode} value={m.modelName}>
+                        {m.modelName} ({m.specCode}) — {fmtMoney(m.baseListPrice)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Khu vực đăng ký biển số</label>
+                  <select value={est.province} onChange={(e) => setEst({ ...est, province: e.target.value })}>
+                    <option value="HN">Hà Nội (LPTB 12% · Biển 20tr)</option>
+                    <option value="HCM">TP.HCM (LPTB 10% · Biển 20tr)</option>
+                    <option value="HP">Hải Phòng / QN (LPTB 12% · Biển 1tr)</option>
+                    <option value="TINH">Tỉnh/Thành khác (LPTB 10% · Biển 1tr)</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Loại nhiên liệu</label>
+                  <select value={est.fuelType} onChange={(e) => setEst({ ...est, fuelType: e.target.value })}>
+                    <option value="Gasoline">Xăng / Dầu / Hybrid</option>
+                    <option value="EV">Xe thuần điện BEV (0% LPTB)</option>
+                  </select>
+                </div>
+                <div><label>Giá niêm yết (đ)</label><input type="number" value={est.listPrice} onChange={(e) => setEst({ ...est, listPrice: Number(e.target.value) })} /></div>
+                <div><label>Giảm giá / Ưu đãi (đ)</label><input type="number" value={est.discount} onChange={(e) => setEst({ ...est, discount: Number(e.target.value) })} /></div>
+                <div><label>Phụ kiện kèm theo (đ)</label><input type="number" value={est.accessories} onChange={(e) => setEst({ ...est, accessories: Number(e.target.value) })} /></div>
+                <div>
+                  <label>Ngân hàng tài trợ</label>
+                  <select onChange={(e) => {
+                    const b = banks.find((x) => x.bankCode === e.target.value);
+                    if (b) setEst((p) => ({ ...p, ratePct: b.preferentialRate || 7.9 }));
+                  }}>
+                    <option value="">Lãi suất ưu đãi ({est.ratePct}%/năm)</option>
+                    {banks.map((b) => (
+                      <option key={b.bankCode} value={b.bankCode}>{b.bankName} ({b.preferentialRate}% · max LTV {b.maxLtvPercent}%)</option>
+                    ))}
+                  </select>
+                </div>
+                <div><label>Trả trước (%)</label><input type="number" min={10} max={90} value={est.downPct} onChange={(e) => setEst({ ...est, downPct: Number(e.target.value) })} /></div>
+                <div><label>Kỳ hạn vay (tháng)</label><input type="number" min={12} max={96} step={12} value={est.termMonths} onChange={(e) => setEst({ ...est, termMonths: Number(e.target.value) })} /></div>
+                <div><label>Lãi suất (%/năm)</label><input type="number" step={0.1} value={est.ratePct} onChange={(e) => setEst({ ...est, ratePct: Number(e.target.value) })} /></div>
+              </div>
+            </div>
+
+            <div className="card" style={{ marginBottom: 0 }}>
+              <h3 className="card-title" style={{ marginBottom: 12 }}>Bảng Dự toán Chi phí Lăn bánh &amp; Trả góp NH</h3>
+              <div className="dl">
+                <div className="dl-item"><span className="k">Giá xe sau ưu đãi</span><span className="v">{fmtMoney(estFinalPrice)}</span></div>
+                <div className="dl-item"><span className="k">Lệ phí trước bạ ({Math.round(estLptbRate * 100)}%)</span><span className="v">{fmtMoney(estLptb)}</span></div>
+                <div className="dl-item"><span className="k">Phí cấp biển số ({est.province})</span><span className="v">{fmtMoney(estPlateFee)}</span></div>
+                <div className="dl-item"><span className="k">Bảo hiểm Vật chất, TNDS, ĐK &amp; ĐB</span><span className="v">{fmtMoney(estFixedFees)}</span></div>
+                <div className="dl-item"><span className="k">Phụ kiện 3S</span><span className="v">{fmtMoney(est.accessories)}</span></div>
+                <div className="dl-item"><span className="k"><strong>Tổng lăn bánh dự kiến</strong></span><span className="v" style={{ color: 'var(--brand)', fontSize: 16 }}><strong>{fmtMoney(estTotalRolling)}</strong></span></div>
+              </div>
+              <div className="dl" style={{ marginTop: 12 }}>
+                <div className="dl-item"><span className="k">Trả trước ({est.downPct}%)</span><span className="v">{fmtMoney(estDownPay)}</span></div>
+                <div className="dl-item"><span className="k">Dư nợ vay NH ({100 - est.downPct}%)</span><span className="v">{fmtMoney(estLoanAmt)}</span></div>
+                <div className="dl-item"><span className="k">Trả góp bình quân / tháng</span><span className="v" style={{ color: 'var(--teal)' }}><strong>{fmtMoney(estMonthlyPay)} / tháng</strong></span></div>
+              </div>
+              <div style={{ marginTop: 14, display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button type="button" className="btn sm primary" onClick={pushEstimatorToQuote}>
+                  <Plus size={14} /> Chuyển số liệu sang Form Lập Báo giá →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="filter-bar">
         <div className="f-item">
           <label>Trạng thái</label>
           <select value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
@@ -234,6 +385,8 @@ export const QuotationsPage: React.FC = () => {
         onRowClick={(r) => openDetail(r.quoteNo)}
         rowKey={(r) => r.quoteNo}
       />
+        </>
+      )}
 
       {createOpen && (
         <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>

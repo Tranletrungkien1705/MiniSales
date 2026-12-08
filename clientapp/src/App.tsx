@@ -17,6 +17,8 @@ import { MasterDataPage } from './pages/MasterDataPage';
 import { BankLoansPage } from './pages/BankLoansPage';
 import { RefundVouchersPage } from './pages/RefundVouchersPage';
 import { SlaAlertsPage } from './pages/SlaAlertsPage';
+import { ApprovalsDeskPage } from './pages/ApprovalsDeskPage';
+import { VinAllocationPage } from './pages/VinAllocationPage';
 
 const SalesCopilotMount: React.FC = () => {
   const { session, showFlash } = useAuth();
@@ -24,6 +26,7 @@ const SalesCopilotMount: React.FC = () => {
     <VinaCopilotDrawer
       key={session.email || 'guest'}
       botName="SalesCopilot"
+      providerLabel="Gemini 3.5 Flash"
       roleLabel={session.roles?.length ? session.roles.join(', ') : 'TVBH & Trưởng phòng KD'}
       suggestedPrompts={[
         'Kiểm tra tồn kho xe Tucson',
@@ -55,8 +58,10 @@ export const App: React.FC = () => {
 
             <Route path="/leads" element={<LeadsPage />} />
             <Route path="/quotations" element={<QuotationsPage />} />
+            <Route path="/approvals" element={<ApprovalsDeskPage />} />
             <Route path="/contracts" element={<ContractsPage />} />
             <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/vin-allocation" element={<VinAllocationPage />} />
             <Route path="/bank-loans" element={<BankLoansPage />} />
             <Route path="/refunds" element={<RefundVouchersPage />} />
             <Route path="/invoices" element={<InvoicesPage />} />

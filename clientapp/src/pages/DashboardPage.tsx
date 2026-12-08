@@ -4,6 +4,7 @@ import { Car, CheckCircle2, Clock, DollarSign, FileSpreadsheet, FileText, Printe
 import { apiFetch, downloadBinary, fmtM, fmtMoney, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
+import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap';
 
 export const DashboardPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -37,8 +38,107 @@ export const DashboardPage: React.FC = () => {
   const byModel: { model: string; count: number; revenue: number }[] = stats?.byModel || [];
   const maxRev = Math.max(1, ...byModel.map((m) => m.revenue));
 
+  const approvePending = (stats?.pendingQuoteApprovals || 0) + (stats?.dealerCreditHold || 0);
+  const vinPending = (stats?.ordersAwaitingVin || 0) + (stats?.vinsPdiFailed || 0);
+  const financeActive = (stats?.doPending || 0) + (stats?.bankLoansOpen || 0);
+
+  const workflowSteps = [
+    {
+      id: 'B1',
+      stepNo: 1,
+      phase: 'input',
+      title: 'Tiếp nhận Lead & Hồ sơ Khách hàng',
+      subtitle: 'Ghi nhận nhu cầu xe, phân công TVBH & quản lý khách hàng',
+      role: 'TVBH',
+      count: stats?.leadsActive ?? stats?.leads ?? 0,
+      countLabel: 'Lead mở',
+      status: 'ok',
+      route: '/leads',
+    },
+    {
+      id: 'B2',
+      stepNo: 2,
+      phase: 'input',
+      title: 'Lập Báo giá & Dự toán Lăn bánh',
+      subtitle: 'Báo giá đa dòng, dự toán LPTB 2026 & so sánh trả góp NH',
+      role: 'TVBH',
+      count: stats?.quotations ?? 0,
+      countLabel: 'Báo giá',
+      status: 'ok',
+      route: '/quotations',
+    },
+    {
+      id: 'B3',
+      stepNo: 3,
+      phase: 'approve',
+      title: 'Duyệt Chiết khấu & Hạn mức Đại lý',
+      subtitle: 'Kiểm soát CK >10%, duyệt hạn mức C1/C2 & giải tỏa CreditHold',
+      role: 'TPKD',
+      pendingCount: approvePending,
+      countLabel: 'chờ duyệt',
+      status: approvePending > 0 ? 'warn' : 'ok',
+      route: '/approvals',
+    },
+    {
+      id: 'B4',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Ký Hợp đồng & Thu Cọc',
+      subtitle: 'Ký HĐMB, sinh SalesOrder & thu tiền cọc qua VietQR/NH',
+      role: 'Kế toán',
+      count: (stats?.contractsPending || 0) + (stats?.draft || 0) + (stats?.signed || 0),
+      countLabel: 'HĐ/Cọc',
+      status: 'ok',
+      route: '/contracts',
+    },
+    {
+      id: 'B5',
+      stepNo: 5,
+      phase: 'process',
+      title: 'Phân bổ VIN & Kiểm tra PDI',
+      subtitle: 'Ghép số khung sẵn sàng & khóa xuất khi PDI chưa Passed',
+      role: 'Điều phối',
+      pendingCount: vinPending,
+      countLabel: 'chờ VIN/PDI',
+      status: (stats?.vinsPdiFailed || 0) > 0 ? 'danger' : vinPending > 0 ? 'warn' : 'ok',
+      route: '/vin-allocation',
+    },
+    {
+      id: 'B6',
+      stepNo: 6,
+      phase: 'finance',
+      title: 'Lệnh Giao xe (DO), Vay NH & HĐĐT',
+      subtitle: 'Xuất lệnh DO, giải ngân bảo lãnh NH & phát hành HĐĐT TT78',
+      role: 'Kế toán',
+      count: financeActive,
+      countLabel: 'DO/NH mở',
+      status: financeActive > 0 ? 'warn' : 'ok',
+      route: '/delivery-orders',
+    },
+    {
+      id: 'B7',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Bàn giao Xe & Báo cáo Doanh thu P&L',
+      subtitle: 'Đóng hồ sơ giao xe, phân tích biên lãi gộp & công nợ AR',
+      role: 'Quản lý',
+      count: stats?.delivered ?? 0,
+      countLabel: 'xe giao',
+      status: 'ok',
+      route: '/reports/bi',
+    },
+  ];
+
   return (
     <div>
+      <VinaWorkflowMap
+        title="Luồng Nghiệp vụ Bán xe Ô tô O2C (7 Bước Chuẩn Enterprise)"
+        subtitle="Theo dõi số lượng hồ sơ sống theo từng khâu · Lọc theo vai trò hoặc bấm 1 lần để vào đúng màn hình xử lý."
+        steps={workflowSteps}
+        activeStepId="B1"
+        onSelectStep={(step: any) => step?.route && navigate(step.route)}
+      />
+
       <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <strong style={{ fontSize: 15 }}>Trung tâm Điều hành Lead-to-Cash &amp; Phân phối Đại lý</strong>
