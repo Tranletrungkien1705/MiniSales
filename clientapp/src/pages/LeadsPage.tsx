@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { apiFetch, fmtDT } from '../api/client';
+import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -141,9 +141,13 @@ export const LeadsPage: React.FC = () => {
           <h2 className="card-title">Khách hàng Tiềm năng (Lead Pipeline)</h2>
           <div className="muted">New → Contacted → Qualified → Quoted → Converted | Lost (với Mã lý do chuẩn)</div>
         </div>
-        <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} /> Tiếp nhận Lead mới
-        </button>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
+            <Plus size={14} /> Tiếp nhận Lead mới
+          </button>
+        </div>
       </div>
 
       <div className="filter-bar">

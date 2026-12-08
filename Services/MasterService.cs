@@ -10,6 +10,13 @@ public record UpsertDealerDto(string DealerCode, string DealerName, string Chann
 public record UpsertSalesRepDto(string StaffCode, string FullName, string Email, string Phone, string DealerCode, string Title, string CommissionTier, decimal BaseCommissionRate, decimal AcceleratorBonusRate, int MonthlyUnitQuota, decimal MonthlyRevenueQuota, decimal MaxDiscountPercent = 5m, bool IsActive = true);
 public record UpsertPriceRuleDto(string RuleCode, string RuleName, string PolicyCode, string ModelCode, string ChannelType, decimal RetailListPrice, decimal WholesalePrice, decimal MaxRepDiscountPercent, decimal MaxManagerDiscountPercent, decimal MinDepositPercent, DateTime? EffectiveFrom = null, DateTime? EffectiveTo = null, bool IsActive = true);
 public record UpsertVinUnitDto(string Vin, string? EngineNo, string ModelCode, string ModelName, string ColorName, string WarehouseName, int ManufactureYear, string UnitStatus, string PdiStatus, decimal CostPrice, bool IsActive = true);
+public record UpsertVehicleColorDto(string ColorCode, string ColorName, string ColorCategory, string HexCode, string InteriorColorName, decimal SurchargeAmount, int EstimatedLeadDays = 7, bool IsActive = true);
+public record UpsertPromotionDto(string PromoCode, string PromoName, string PromoType, string DiscountType, decimal DiscountValue, decimal MaxCapAmount, string ApplicableChannels, bool IsStackable, decimal TotalBudget, int MaxRedemptions = 100, DateTime? ValidFrom = null, DateTime? ValidTo = null, bool IsActive = true);
+public record UpsertWarehouseDto(string WarehouseCode, string WarehouseName, string WarehouseType, string DealerCode, string Province, string? Address, int CapacityUnits = 80, string? ManagerName = null, string? ManagerPhone = null, bool IsActive = true);
+public record UpsertTransporterDto(string TransporterCode, string TransporterName, string ServiceType, string? TaxCode, string? ContactPerson, string? Phone, string? DefaultPlateNos, decimal BaseFeePerKm = 28000m, int SlaHoursIntraCity = 12, int SlaHoursInterProvince = 48, bool IsActive = true);
+public record UpsertBankPartnerDto(string BankCode, string BankName, decimal MaxLtvPercent = 80m, int MaxTenorMonths = 84, decimal PreferentialRate = 7.9m, int SlaApprovalDays = 2, string? ContactRmName = null, string? ContactRmPhone = null, bool IsActive = true);
+public record UpsertPaymentMethodDto(string MethodCode, string MethodName, string MethodType, string? BankAccountNo, string? BankName, decimal GatewayFeePercent = 0m, bool AutoVerifyEnabled = false, bool IsActive = true);
+public record UpsertInvoiceSeriesDto(string TemplateCode, string SeriesCode, int StartNumber = 1, int CurrentNumber = 100, int EndNumber = 999999, decimal DefaultTaxRate = 10m, string TvanProvider = "Hilo", bool IsDefault = true, bool IsActive = true);
 
 public interface IMasterService
 {
@@ -42,6 +49,41 @@ public interface IMasterService
     Task<object> CreateVinUnitAsync(UpsertVinUnitDto dto);
     Task<object?> UpdateVinUnitAsync(long id, UpsertVinUnitDto dto);
     Task<bool> DeleteVinUnitAsync(long id);
+
+    Task<object> ListColorsAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateColorAsync(UpsertVehicleColorDto dto);
+    Task<object?> UpdateColorAsync(long id, UpsertVehicleColorDto dto);
+    Task<bool> DeleteColorAsync(long id);
+
+    Task<object> ListPromotionsAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreatePromotionAsync(UpsertPromotionDto dto);
+    Task<object?> UpdatePromotionAsync(long id, UpsertPromotionDto dto);
+    Task<bool> DeletePromotionAsync(long id);
+
+    Task<object> ListWarehousesAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateWarehouseAsync(UpsertWarehouseDto dto);
+    Task<object?> UpdateWarehouseAsync(long id, UpsertWarehouseDto dto);
+    Task<bool> DeleteWarehouseAsync(long id);
+
+    Task<object> ListTransportersAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateTransporterAsync(UpsertTransporterDto dto);
+    Task<object?> UpdateTransporterAsync(long id, UpsertTransporterDto dto);
+    Task<bool> DeleteTransporterAsync(long id);
+
+    Task<object> ListBanksAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateBankAsync(UpsertBankPartnerDto dto);
+    Task<object?> UpdateBankAsync(long id, UpsertBankPartnerDto dto);
+    Task<bool> DeleteBankAsync(long id);
+
+    Task<object> ListPaymentMethodsAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreatePaymentMethodAsync(UpsertPaymentMethodDto dto);
+    Task<object?> UpdatePaymentMethodAsync(long id, UpsertPaymentMethodDto dto);
+    Task<bool> DeletePaymentMethodAsync(long id);
+
+    Task<object> ListInvoiceSeriesAsync(string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateInvoiceSeriesAsync(UpsertInvoiceSeriesDto dto);
+    Task<object?> UpdateInvoiceSeriesAsync(long id, UpsertInvoiceSeriesDto dto);
+    Task<bool> DeleteInvoiceSeriesAsync(long id);
 }
 
 public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMasterService
@@ -491,6 +533,392 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         if (entity is null) return false;
         db.MasterVinUnits.Remove(entity);
         Audit("MasterVinUnit", entity.Vin, "Delete", $"Xóa VIN {entity.Vin}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Vehicle Colors =====
+    public async Task<object> ListColorsAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterVehicleColors.Where(x => x.OrgId == Org).OrderBy(x => x.ColorCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.ColorCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.ColorName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreateColorAsync(UpsertVehicleColorDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.ColorCode) || string.IsNullOrWhiteSpace(dto.ColorName))
+            throw new InvalidOperationException("Cần Mã màu và Tên màu.");
+        var code = dto.ColorCode.Trim().ToUpperInvariant();
+        if (await db.MasterVehicleColors.AnyAsync(x => x.OrgId == Org && x.ColorCode == code))
+            throw new InvalidOperationException($"Mã màu '{code}' đã tồn tại.");
+        var e = new MasterVehicleColor
+        {
+            OrgId = Org, ColorCode = code, ColorName = dto.ColorName.Trim(),
+            ColorCategory = dto.ColorCategory, HexCode = string.IsNullOrWhiteSpace(dto.HexCode) ? "#FFFFFF" : dto.HexCode.Trim(),
+            InteriorColorName = dto.InteriorColorName.Trim(), SurchargeAmount = dto.SurchargeAmount,
+            EstimatedLeadDays = dto.EstimatedLeadDays, IsActive = dto.IsActive
+        };
+        db.MasterVehicleColors.Add(e);
+        Audit("MasterVehicleColor", code, "Create", $"Thêm màu {e.ColorName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdateColorAsync(long id, UpsertVehicleColorDto dto)
+    {
+        var e = await db.MasterVehicleColors.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.ColorName = dto.ColorName.Trim(); e.ColorCategory = dto.ColorCategory; e.HexCode = dto.HexCode.Trim();
+        e.InteriorColorName = dto.InteriorColorName.Trim(); e.SurchargeAmount = dto.SurchargeAmount;
+        e.EstimatedLeadDays = dto.EstimatedLeadDays; e.IsActive = dto.IsActive;
+        Audit("MasterVehicleColor", e.ColorCode, "Update", $"Cập nhật màu {e.ColorName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeleteColorAsync(long id)
+    {
+        var e = await db.MasterVehicleColors.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterVehicleColors.Remove(e);
+        Audit("MasterVehicleColor", e.ColorCode, "Delete", $"Xóa màu {e.ColorCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Promotions =====
+    public async Task<object> ListPromotionsAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterPromotions.Where(x => x.OrgId == Org).OrderByDescending(x => x.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.PromoCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.PromoName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreatePromotionAsync(UpsertPromotionDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.PromoCode) || string.IsNullOrWhiteSpace(dto.PromoName))
+            throw new InvalidOperationException("Cần Mã CTKM và Tên chương trình.");
+        var code = dto.PromoCode.Trim().ToUpperInvariant();
+        if (await db.MasterPromotions.AnyAsync(x => x.OrgId == Org && x.PromoCode == code))
+            throw new InvalidOperationException($"Mã CTKM '{code}' đã tồn tại.");
+        var e = new MasterPromotion
+        {
+            OrgId = Org, PromoCode = code, PromoName = dto.PromoName.Trim(), PromoType = dto.PromoType,
+            DiscountType = dto.DiscountType, DiscountValue = dto.DiscountValue, MaxCapAmount = dto.MaxCapAmount,
+            ApplicableChannels = dto.ApplicableChannels, IsStackable = dto.IsStackable,
+            TotalBudget = dto.TotalBudget, MaxRedemptions = dto.MaxRedemptions,
+            ValidFrom = dto.ValidFrom ?? DateTime.Today.AddDays(-15), ValidTo = dto.ValidTo ?? DateTime.Today.AddDays(180),
+            IsActive = dto.IsActive
+        };
+        db.MasterPromotions.Add(e);
+        Audit("MasterPromotion", code, "Create", $"Thêm CTKM {e.PromoName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdatePromotionAsync(long id, UpsertPromotionDto dto)
+    {
+        var e = await db.MasterPromotions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.PromoName = dto.PromoName.Trim(); e.PromoType = dto.PromoType; e.DiscountType = dto.DiscountType;
+        e.DiscountValue = dto.DiscountValue; e.MaxCapAmount = dto.MaxCapAmount; e.ApplicableChannels = dto.ApplicableChannels;
+        e.IsStackable = dto.IsStackable; e.TotalBudget = dto.TotalBudget; e.MaxRedemptions = dto.MaxRedemptions;
+        if (dto.ValidFrom.HasValue) e.ValidFrom = dto.ValidFrom.Value;
+        if (dto.ValidTo.HasValue) e.ValidTo = dto.ValidTo.Value;
+        e.IsActive = dto.IsActive;
+        Audit("MasterPromotion", e.PromoCode, "Update", $"Cập nhật CTKM {e.PromoName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeletePromotionAsync(long id)
+    {
+        var e = await db.MasterPromotions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterPromotions.Remove(e);
+        Audit("MasterPromotion", e.PromoCode, "Delete", $"Xóa CTKM {e.PromoCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Warehouses =====
+    public async Task<object> ListWarehousesAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterWarehouses.Where(x => x.OrgId == Org).OrderBy(x => x.WarehouseCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.WarehouseCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.WarehouseName.Contains(term, StringComparison.OrdinalIgnoreCase) || x.Province.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreateWarehouseAsync(UpsertWarehouseDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.WarehouseCode) || string.IsNullOrWhiteSpace(dto.WarehouseName))
+            throw new InvalidOperationException("Cần Mã kho và Tên kho.");
+        var code = dto.WarehouseCode.Trim().ToUpperInvariant();
+        if (await db.MasterWarehouses.AnyAsync(x => x.OrgId == Org && x.WarehouseCode == code))
+            throw new InvalidOperationException($"Mã kho '{code}' đã tồn tại.");
+        var e = new MasterWarehouse
+        {
+            OrgId = Org, WarehouseCode = code, WarehouseName = dto.WarehouseName.Trim(), WarehouseType = dto.WarehouseType,
+            DealerCode = dto.DealerCode.Trim().ToUpperInvariant(), Province = dto.Province.Trim(), Address = dto.Address?.Trim(),
+            CapacityUnits = dto.CapacityUnits, ManagerName = dto.ManagerName?.Trim(), ManagerPhone = dto.ManagerPhone?.Trim(), IsActive = dto.IsActive
+        };
+        db.MasterWarehouses.Add(e);
+        Audit("MasterWarehouse", code, "Create", $"Thêm kho {e.WarehouseName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdateWarehouseAsync(long id, UpsertWarehouseDto dto)
+    {
+        var e = await db.MasterWarehouses.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.WarehouseName = dto.WarehouseName.Trim(); e.WarehouseType = dto.WarehouseType; e.DealerCode = dto.DealerCode.Trim().ToUpperInvariant();
+        e.Province = dto.Province.Trim(); e.Address = dto.Address?.Trim(); e.CapacityUnits = dto.CapacityUnits;
+        e.ManagerName = dto.ManagerName?.Trim(); e.ManagerPhone = dto.ManagerPhone?.Trim(); e.IsActive = dto.IsActive;
+        Audit("MasterWarehouse", e.WarehouseCode, "Update", $"Cập nhật kho {e.WarehouseName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeleteWarehouseAsync(long id)
+    {
+        var e = await db.MasterWarehouses.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterWarehouses.Remove(e);
+        Audit("MasterWarehouse", e.WarehouseCode, "Delete", $"Xóa kho {e.WarehouseCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Transporters =====
+    public async Task<object> ListTransportersAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterTransporters.Where(x => x.OrgId == Org).OrderBy(x => x.TransporterCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.TransporterCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.TransporterName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreateTransporterAsync(UpsertTransporterDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.TransporterCode) || string.IsNullOrWhiteSpace(dto.TransporterName))
+            throw new InvalidOperationException("Cần Mã vận tải và Tên đơn vị vận tải.");
+        var code = dto.TransporterCode.Trim().ToUpperInvariant();
+        if (await db.MasterTransporters.AnyAsync(x => x.OrgId == Org && x.TransporterCode == code))
+            throw new InvalidOperationException($"Mã vận tải '{code}' đã tồn tại.");
+        var e = new MasterTransporter
+        {
+            OrgId = Org, TransporterCode = code, TransporterName = dto.TransporterName.Trim(), ServiceType = dto.ServiceType,
+            TaxCode = dto.TaxCode?.Trim(), ContactPerson = dto.ContactPerson?.Trim(), Phone = dto.Phone?.Trim(),
+            DefaultPlateNos = dto.DefaultPlateNos?.Trim(), BaseFeePerKm = dto.BaseFeePerKm,
+            SlaHoursIntraCity = dto.SlaHoursIntraCity, SlaHoursInterProvince = dto.SlaHoursInterProvince, IsActive = dto.IsActive
+        };
+        db.MasterTransporters.Add(e);
+        Audit("MasterTransporter", code, "Create", $"Thêm đơn vị vận tải {e.TransporterName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdateTransporterAsync(long id, UpsertTransporterDto dto)
+    {
+        var e = await db.MasterTransporters.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.TransporterName = dto.TransporterName.Trim(); e.ServiceType = dto.ServiceType; e.TaxCode = dto.TaxCode?.Trim();
+        e.ContactPerson = dto.ContactPerson?.Trim(); e.Phone = dto.Phone?.Trim(); e.DefaultPlateNos = dto.DefaultPlateNos?.Trim();
+        e.BaseFeePerKm = dto.BaseFeePerKm; e.SlaHoursIntraCity = dto.SlaHoursIntraCity; e.SlaHoursInterProvince = dto.SlaHoursInterProvince; e.IsActive = dto.IsActive;
+        Audit("MasterTransporter", e.TransporterCode, "Update", $"Cập nhật vận tải {e.TransporterName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeleteTransporterAsync(long id)
+    {
+        var e = await db.MasterTransporters.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterTransporters.Remove(e);
+        Audit("MasterTransporter", e.TransporterCode, "Delete", $"Xóa vận tải {e.TransporterCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Bank Partners =====
+    public async Task<object> ListBanksAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterBankPartners.Where(x => x.OrgId == Org).OrderBy(x => x.BankCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.BankCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.BankName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreateBankAsync(UpsertBankPartnerDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.BankCode) || string.IsNullOrWhiteSpace(dto.BankName))
+            throw new InvalidOperationException("Cần Mã ngân hàng và Tên ngân hàng.");
+        var code = dto.BankCode.Trim().ToUpperInvariant();
+        if (await db.MasterBankPartners.AnyAsync(x => x.OrgId == Org && x.BankCode == code))
+            throw new InvalidOperationException($"Ngân hàng '{code}' đã tồn tại.");
+        var e = new MasterBankPartner
+        {
+            OrgId = Org, BankCode = code, BankName = dto.BankName.Trim(), MaxLtvPercent = dto.MaxLtvPercent,
+            MaxTenorMonths = dto.MaxTenorMonths, PreferentialRate = dto.PreferentialRate,
+            SlaApprovalDays = dto.SlaApprovalDays, ContactRmName = dto.ContactRmName?.Trim(),
+            ContactRmPhone = dto.ContactRmPhone?.Trim(), IsActive = dto.IsActive
+        };
+        db.MasterBankPartners.Add(e);
+        Audit("MasterBankPartner", code, "Create", $"Thêm ngân hàng {e.BankName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdateBankAsync(long id, UpsertBankPartnerDto dto)
+    {
+        var e = await db.MasterBankPartners.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.BankName = dto.BankName.Trim(); e.MaxLtvPercent = dto.MaxLtvPercent; e.MaxTenorMonths = dto.MaxTenorMonths;
+        e.PreferentialRate = dto.PreferentialRate; e.SlaApprovalDays = dto.SlaApprovalDays;
+        e.ContactRmName = dto.ContactRmName?.Trim(); e.ContactRmPhone = dto.ContactRmPhone?.Trim(); e.IsActive = dto.IsActive;
+        Audit("MasterBankPartner", e.BankCode, "Update", $"Cập nhật ngân hàng {e.BankName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeleteBankAsync(long id)
+    {
+        var e = await db.MasterBankPartners.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterBankPartners.Remove(e);
+        Audit("MasterBankPartner", e.BankCode, "Delete", $"Xóa ngân hàng {e.BankCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Payment Methods =====
+    public async Task<object> ListPaymentMethodsAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterPaymentMethods.Where(x => x.OrgId == Org).OrderBy(x => x.MethodCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.MethodCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.MethodName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreatePaymentMethodAsync(UpsertPaymentMethodDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.MethodCode) || string.IsNullOrWhiteSpace(dto.MethodName))
+            throw new InvalidOperationException("Cần Mã phương thức và Tên phương thức.");
+        var code = dto.MethodCode.Trim();
+        if (await db.MasterPaymentMethods.AnyAsync(x => x.OrgId == Org && x.MethodCode == code))
+            throw new InvalidOperationException($"Phương thức '{code}' đã tồn tại.");
+        var e = new MasterPaymentMethod
+        {
+            OrgId = Org, MethodCode = code, MethodName = dto.MethodName.Trim(), MethodType = dto.MethodType,
+            BankAccountNo = dto.BankAccountNo?.Trim(), BankName = dto.BankName?.Trim(),
+            GatewayFeePercent = dto.GatewayFeePercent, AutoVerifyEnabled = dto.AutoVerifyEnabled, IsActive = dto.IsActive
+        };
+        db.MasterPaymentMethods.Add(e);
+        Audit("MasterPaymentMethod", code, "Create", $"Thêm PTTT {e.MethodName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdatePaymentMethodAsync(long id, UpsertPaymentMethodDto dto)
+    {
+        var e = await db.MasterPaymentMethods.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.MethodName = dto.MethodName.Trim(); e.MethodType = dto.MethodType; e.BankAccountNo = dto.BankAccountNo?.Trim();
+        e.BankName = dto.BankName?.Trim(); e.GatewayFeePercent = dto.GatewayFeePercent; e.AutoVerifyEnabled = dto.AutoVerifyEnabled; e.IsActive = dto.IsActive;
+        Audit("MasterPaymentMethod", e.MethodCode, "Update", $"Cập nhật PTTT {e.MethodName}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeletePaymentMethodAsync(long id)
+    {
+        var e = await db.MasterPaymentMethods.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterPaymentMethods.Remove(e);
+        Audit("MasterPaymentMethod", e.MethodCode, "Delete", $"Xóa PTTT {e.MethodCode}");
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    // ===== Invoice Series =====
+    public async Task<object> ListInvoiceSeriesAsync(string? q, int page = 1, int pageSize = 25)
+    {
+        var list = await db.MasterInvoiceSeries.Where(x => x.OrgId == Org).OrderBy(x => x.SeriesCode).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            list = list.Where(x => x.SeriesCode.Contains(term, StringComparison.OrdinalIgnoreCase) || x.TvanProvider.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var (pg, sz) = NormalizePage(page, pageSize);
+        return PageResult(list.Skip((pg - 1) * sz).Take(sz).ToList(), list.Count, pg, sz);
+    }
+
+    public async Task<object> CreateInvoiceSeriesAsync(UpsertInvoiceSeriesDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.SeriesCode))
+            throw new InvalidOperationException("Cần Ký hiệu hóa đơn (SeriesCode).");
+        var code = dto.SeriesCode.Trim().ToUpperInvariant();
+        if (await db.MasterInvoiceSeries.AnyAsync(x => x.OrgId == Org && x.SeriesCode == code))
+            throw new InvalidOperationException($"Ký hiệu '{code}' đã tồn tại.");
+        var e = new MasterInvoiceSeries
+        {
+            OrgId = Org, TemplateCode = dto.TemplateCode.Trim(), SeriesCode = code, StartNumber = dto.StartNumber,
+            CurrentNumber = dto.CurrentNumber, EndNumber = dto.EndNumber, DefaultTaxRate = dto.DefaultTaxRate,
+            TvanProvider = dto.TvanProvider, IsDefault = dto.IsDefault, IsActive = dto.IsActive
+        };
+        db.MasterInvoiceSeries.Add(e);
+        Audit("MasterInvoiceSeries", code, "Create", $"Thêm dải số {code}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<object?> UpdateInvoiceSeriesAsync(long id, UpsertInvoiceSeriesDto dto)
+    {
+        var e = await db.MasterInvoiceSeries.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return null;
+        e.TemplateCode = dto.TemplateCode.Trim(); e.StartNumber = dto.StartNumber; e.CurrentNumber = dto.CurrentNumber;
+        e.EndNumber = dto.EndNumber; e.DefaultTaxRate = dto.DefaultTaxRate; e.TvanProvider = dto.TvanProvider;
+        e.IsDefault = dto.IsDefault; e.IsActive = dto.IsActive;
+        Audit("MasterInvoiceSeries", e.SeriesCode, "Update", $"Cập nhật dải số {e.SeriesCode}");
+        await db.SaveChangesAsync();
+        return e;
+    }
+
+    public async Task<bool> DeleteInvoiceSeriesAsync(long id)
+    {
+        var e = await db.MasterInvoiceSeries.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e is null) return false;
+        db.MasterInvoiceSeries.Remove(e);
+        Audit("MasterInvoiceSeries", e.SeriesCode, "Delete", $"Xóa dải số {e.SeriesCode}");
         await db.SaveChangesAsync();
         return true;
     }

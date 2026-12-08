@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { FileCode2 } from 'lucide-react';
-import { apiFetch, fmtDT, fmtMoney } from '../api/client';
+import { FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -16,6 +16,7 @@ export const InvoicesPage: React.FC = () => {
   const [q, setQ] = useState('');
   const [xmlInv, setXmlInv] = useState<string | null>(null);
   const [cancelModal, setCancelModal] = useState<{ invoiceNo: string; reason: string } | null>(null);
+  const [nd70Modal, setNd70Modal] = useState<{ invoiceNo: string; actionType: 'Adjust' | 'Replace' | 'CancelWithMinute'; reason: string; adjustAmount: number; minuteNo: string } | null>(null);
 
   const load = async (pg = page, sz = pageSize) => {
     try {
@@ -50,9 +51,30 @@ export const InvoicesPage: React.FC = () => {
     }
   };
 
+  const handleNd70 = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nd70Modal) return;
+    try {
+      const r = await apiFetch<any>(`/api/v1/invoices/${encodeURIComponent(nd70Modal.invoiceNo)}/nd70`, {
+        method: 'POST',
+        body: JSON.stringify({
+          actionType: nd70Modal.actionType,
+          reason: nd70Modal.reason,
+          adjustAmount: Number(nd70Modal.adjustAmount || 0),
+          minuteNo: nd70Modal.minuteNo,
+        }),
+      }, () => openLogin());
+      showFlash(true, `Đã xử lý NĐ 70/2025 cho ${nd70Modal.invoiceNo} (${r.newInvoiceNo || r.status})`);
+      setNd70Modal(null);
+      await load(page, pageSize);
+    } catch (err: any) {
+      showFlash(false, err.message);
+    }
+  };
+
   const cols: ColumnDef<any>[] = [
-    { key: 'invoiceNo', title: 'Số Hóa đơn', render: (r) => <><span className="mono">{r.invoiceNo}</span><div className="muted">{r.templateCode}/{r.seriesCode}</div></> },
-    { key: 'orderCode', title: 'Mã Đơn', render: (r) => <span className="mono">{r.orderCode}</span> },
+    { key: 'invoiceNo', title: 'Số Hóa đơn', render: (r) => <><span className="mono">{r.invoiceNo}</span><div className="muted">{r.templateCode}/{r.seriesCode} · {r.actionType || 'Original'}</div></> },
+    { key: 'orderCode', title: 'Mã Đơn', render: (r) => <><span className="mono">{r.orderCode}</span>{r.refInvoiceNo && <div className="muted">Gốc: {r.refInvoiceNo}</div>}</> },
     { key: 'customer', title: 'Khách hàng / MST', render: (r) => <><strong>{r.customerName}</strong><div className="muted">MST: {r.taxCode || '—'} · {r.address || '—'}</div></> },
     { key: 'model', title: 'Xe / VIN', render: (r) => <>{r.model}<div className="mono">{r.vin || '—'}</div></> },
     { key: 'vat', title: 'Tiền hàng / VAT', align: 'right', render: (r) => <><div className="tnum">{fmtMoney(r.subtotal)}</div><div className="muted">VAT {r.vatRate}%: {fmtMoney(r.vatAmount)}</div></> },
@@ -61,14 +83,17 @@ export const InvoicesPage: React.FC = () => {
     { key: 'issuedAt', title: 'Ngày phát hành', render: (r) => <span className="muted">{fmtDT(r.issuedAt)}</span> },
     {
       key: 'actions',
-      title: 'TT78 / Hilo',
+      title: 'TT78 / NĐ 70',
       render: (r) => (
         <div className="row" style={{ gap: 5 }}>
           <button type="button" className="btn xs teal" onClick={() => setXmlInv(r.invoiceNo)}>
             <FileCode2 size={12} /> XML TT78 / Hilo
           </button>
           {r.status === 'Issued' && (
-            <button type="button" className="btn xs danger" onClick={() => setCancelModal({ invoiceNo: r.invoiceNo, reason: '' })}>Hủy</button>
+            <>
+              <button type="button" className="btn xs warning" onClick={() => setNd70Modal({ invoiceNo: r.invoiceNo, actionType: 'Adjust', reason: '', adjustAmount: 0, minuteNo: '' })}>NĐ 70</button>
+              <button type="button" className="btn xs danger" onClick={() => setCancelModal({ invoiceNo: r.invoiceNo, reason: '' })}>Hủy</button>
+            </>
           )}
         </div>
       ),
@@ -79,8 +104,16 @@ export const InvoicesPage: React.FC = () => {
     <div className="card">
       <div className="card-header">
         <div>
-          <h2 className="card-title">Hóa đơn Điện tử GTGT (Chuẩn TT78 2.1.0 &amp; Hilo CQT)</h2>
-          <div className="muted">Hỗ trợ thuế suất 0%/5%/8%/10%, đọc số tiền bằng chữ &lt;TgTTTBChu&gt;, kiểm định 12 tiêu chí XML TT78</div>
+          <h2 className="card-title">Hóa đơn Điện tử GTGT (Chuẩn TT78 2.1.0, NĐ 70/2025 &amp; Hilo CQT)</h2>
+          <div className="muted">Thuế suất 0%/5%/8%/10%/KCT, Điều chỉnh / Thay thế / Hủy kèm Biên bản điện tử, kiểm định 12 tiêu chí XML</div>
+        </div>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}>
+            <FileSpreadsheet size={14} /> Xuất Excel (.xlsx)
+          </button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}>
+            <Printer size={14} /> In / Tải PDF
+          </button>
         </div>
       </div>
 
@@ -90,6 +123,9 @@ export const InvoicesPage: React.FC = () => {
           <select value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
             <option value="">Tất cả</option>
             <option value="Issued">Issued (Đã phát hành)</option>
+            <option value="Adjusted">Adjusted (Đã điều chỉnh)</option>
+            <option value="Replaced">Replaced (Đã thay thế)</option>
+            <option value="CancelledWithMinute">CancelledWithMinute (Hủy kèm BB)</option>
             <option value="Cancelled">Cancelled (Đã hủy)</option>
           </select>
         </div>
@@ -127,6 +163,35 @@ export const InvoicesPage: React.FC = () => {
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setCancelModal(null)}>Đóng</button>
               <button type="submit" className="btn danger sm">Xác nhận Hủy</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {nd70Modal && (
+        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setNd70Modal(null); }}>
+          <form className="modal" style={{ width: 'min(520px, 100%)' }} onSubmit={handleNd70}>
+            <div className="modal-head">
+              <h2>Nghiệp vụ Hóa đơn NĐ 70/2025 — {nd70Modal.invoiceNo}</h2>
+              <button type="button" className="btn xs gray" onClick={() => setNd70Modal(null)}>Đóng</button>
+            </div>
+            <div className="modal-body form-grid">
+              <div>
+                <label>Loại xử lý NĐ 70/2025</label>
+                <select value={nd70Modal.actionType} onChange={(e) => setNd70Modal({ ...nd70Modal, actionType: e.target.value as any })}>
+                  <option value="Adjust">Điều chỉnh tăng/giảm (Adjust)</option>
+                  <option value="Replace">Thay thế hóa đơn mới (Replace)</option>
+                  <option value="CancelWithMinute">Hủy kèm Biên bản 2 bên</option>
+                </select>
+              </div>
+              <div><label>Số Biên bản thỏa thuận</label><input value={nd70Modal.minuteNo} onChange={(e) => setNd70Modal({ ...nd70Modal, minuteNo: e.target.value })} placeholder="Để trống tự sinh BB70..." /></div>
+              {nd70Modal.actionType === 'Adjust' && (
+                <div style={{ gridColumn: '1 / -1' }}><label>Số tiền điều chỉnh (+/- đ)</label><input type="number" value={nd70Modal.adjustAmount} onChange={(e) => setNd70Modal({ ...nd70Modal, adjustAmount: Number(e.target.value) })} /></div>
+              )}
+              <div style={{ gridColumn: '1 / -1' }}><label>Lý do điều chỉnh / thay thế / hủy *</label><textarea required rows={3} value={nd70Modal.reason} onChange={(e) => setNd70Modal({ ...nd70Modal, reason: e.target.value })} /></div>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn ghost sm" onClick={() => setNd70Modal(null)}>Đóng</button>
+              <button type="submit" className="btn warning sm">Thực hiện NĐ 70</button>
             </div>
           </form>
         </div>

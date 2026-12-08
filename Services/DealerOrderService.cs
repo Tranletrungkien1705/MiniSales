@@ -43,7 +43,11 @@ public interface IDealerOrderService
     Task<object> ListAsync(string? status, string? dealer, string? orderType, string? month, int page = 1, int pageSize = 500);
     Task<object?> DetailAsync(string orderNo);
     Task<object?> Approve1Async(string orderNo, ApproveDealerOrderDto? dto);
+    Task<object?> CreditOverrideAsync(string orderNo, string reason, string? actor = null);
     Task<object?> Approve2Async(string orderNo);
+    Task<object?> AllocateVinsAsync(string orderNo, List<string> vins);
+    Task<object?> DispatchAsync(string orderNo);
+    Task<object?> CompleteAsync(string orderNo);
     Task<object?> RejectAsync(string orderNo, RejectDealerOrderDto dto);
     Task<object?> CancelAsync(string orderNo, CancelDealerOrderDto? dto);
     Task<object> StatsAsync();
@@ -272,16 +276,27 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
 
         item.TotalQuantity = item.Items.Sum(i => i.ApprovedQuantity);
         item.TotalAmount = item.Items.Sum(i => i.TotalAmount);
-        item.Status = DealerOrderStatus.Approved1;
+
+        var dealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == item.DealerCode);
+        var availableCredit = dealer != null ? Math.Max(0m, dealer.CreditLimit - dealer.CurrentReceivable) : decimal.MaxValue;
+        var overCredit = dealer != null && (dealer.IsCreditBlocked || item.TotalAmount > availableCredit);
+
+        item.Status = overCredit ? DealerOrderStatus.CreditHold : DealerOrderStatus.Approved1;
         item.Approved1At = DateTime.Now;
-        if (!string.IsNullOrWhiteSpace(dto?.Remark))
+        if (overCredit)
+        {
+            item.Remark = string.IsNullOrWhiteSpace(item.Remark)
+                ? $"[CreditHold: vượt hạn mức khả dụng {availableCredit:N0} đ]"
+                : $"{item.Remark} | [CreditHold: vượt hạn mức khả dụng {availableCredit:N0} đ]";
+        }
+        else if (!string.IsNullOrWhiteSpace(dto?.Remark))
         {
             item.Remark = string.IsNullOrWhiteSpace(item.Remark)
                 ? dto.Remark.Trim()
                 : $"{item.Remark} | Duyệt C1: {dto.Remark.Trim()}";
         }
 
-        AddAudit(item.OrderNo, "Approve1", "Pending", "Approved1", $"Duyệt C1: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
+        AddAudit(item.OrderNo, "Approve1", "Pending", item.Status.ToString(), $"Duyệt C1: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
         await db.SaveChangesAsync();
 
         return new
@@ -292,6 +307,8 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             item.Approved1At,
             item.TotalQuantity,
             item.TotalAmount,
+            creditHold = overCredit,
+            availableCredit = dealer?.CreditLimit - dealer?.CurrentReceivable,
             approvedItems = item.Items.Select(i => new
             {
                 i.Model,
@@ -301,6 +318,21 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
                 i.TotalAmount
             }).ToList()
         };
+    }
+
+    public async Task<object?> CreditOverrideAsync(string orderNo, string reason, string? actor = null)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần nhập lý do mở khóa CreditHold.");
+        var item = await GetByNo(orderNo);
+        if (item is null) return null;
+        if (item.Status != DealerOrderStatus.CreditHold)
+            throw new InvalidOperationException($"Đơn hàng {item.OrderNo} không ở trạng thái CreditHold.");
+
+        item.Status = DealerOrderStatus.Approved1;
+        item.Remark = $"{item.Remark} | [CreditOverride ({actor ?? "cfo@minisales.local"}): {reason.Trim()}]";
+        AddAudit(item.OrderNo, "CreditOverride", "CreditHold", "Approved1", reason.Trim());
+        await db.SaveChangesAsync();
+        return new { item.OrderNo, status = item.Status.ToString(), item.Remark };
     }
 
     public async Task<object?> Approve2Async(string orderNo)
@@ -319,6 +351,9 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         item.Status = DealerOrderStatus.Approved2;
         item.Approved2At = DateTime.Now;
 
+        var dealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == item.DealerCode);
+        if (dealer != null) dealer.CurrentReceivable += item.TotalAmount;
+
         AddAudit(item.OrderNo, "Approve2", "Approved1", "Approved2", $"Chốt duyệt C2: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
         await db.SaveChangesAsync();
 
@@ -331,6 +366,60 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             totalQuantity = item.TotalQuantity,
             totalAmount = item.TotalAmount
         };
+    }
+
+    public async Task<object?> AllocateVinsAsync(string orderNo, List<string> vins)
+    {
+        var item = await GetByNo(orderNo);
+        if (item is null) return null;
+        if (item.Status != DealerOrderStatus.Approved2)
+            throw new InvalidOperationException($"Đơn Đại lý phải chốt Approved2 trước khi phân bổ VIN.");
+        if (vins is null || vins.Count == 0)
+            throw new InvalidOperationException("Cần chọn ít nhất 1 số khung VIN phân bổ.");
+
+        var normVins = vins.Select(v => v.Trim().ToUpperInvariant()).Where(v => v.Length > 0).Distinct().ToList();
+        var stockVins = await db.MasterVinUnits.Where(v => v.OrgId == Org && normVins.Contains(v.Vin)).ToListAsync();
+        foreach (var v in stockVins)
+        {
+            if (v.UnitStatus != "Available") throw new InvalidOperationException($"VIN {v.Vin} đang ở trạng thái {v.UnitStatus}.");
+            v.UnitStatus = "Reserved";
+            v.ReservedOrderCode = item.OrderNo;
+        }
+        item.Status = DealerOrderStatus.VinAllocated;
+        item.Remark = $"{item.Remark} | [VIN: {string.Join(", ", normVins)}]";
+        AddAudit(item.OrderNo, "AllocateVins", "Approved2", "VinAllocated", $"Phân bổ {normVins.Count} VIN: {string.Join(", ", normVins)}");
+        await db.SaveChangesAsync();
+        return new { item.OrderNo, status = item.Status.ToString(), allocatedVins = normVins };
+    }
+
+    public async Task<object?> DispatchAsync(string orderNo)
+    {
+        var item = await GetByNo(orderNo);
+        if (item is null) return null;
+        if (item.Status is not (DealerOrderStatus.Approved2 or DealerOrderStatus.VinAllocated))
+            throw new InvalidOperationException($"Chỉ đơn Approved2/VinAllocated mới được xuất kho B2B.");
+        var prev = item.Status.ToString();
+        item.Status = DealerOrderStatus.Dispatched;
+        var linkedVins = await db.MasterVinUnits.Where(v => v.OrgId == Org && v.ReservedOrderCode == item.OrderNo).ToListAsync();
+        foreach (var v in linkedVins) v.UnitStatus = "InDelivery";
+        AddAudit(item.OrderNo, "Dispatch", prev, "Dispatched", "Xuất kho lô xe đại lý B2B");
+        await db.SaveChangesAsync();
+        return new { item.OrderNo, status = item.Status.ToString() };
+    }
+
+    public async Task<object?> CompleteAsync(string orderNo)
+    {
+        var item = await GetByNo(orderNo);
+        if (item is null) return null;
+        if (item.Status is not (DealerOrderStatus.Dispatched or DealerOrderStatus.VinAllocated))
+            throw new InvalidOperationException($"Đơn phải ở trạng thái Dispatched hoặc VinAllocated mới được hoàn tất.");
+        var prev = item.Status.ToString();
+        item.Status = DealerOrderStatus.Completed;
+        var linkedVins = await db.MasterVinUnits.Where(v => v.OrgId == Org && v.ReservedOrderCode == item.OrderNo).ToListAsync();
+        foreach (var v in linkedVins) v.UnitStatus = "Sold";
+        AddAudit(item.OrderNo, "Complete", prev, "Completed", "Đại lý đã nhận đủ lô xe B2B");
+        await db.SaveChangesAsync();
+        return new { item.OrderNo, status = item.Status.ToString() };
     }
 
     public async Task<object?> RejectAsync(string orderNo, RejectDealerOrderDto dto)

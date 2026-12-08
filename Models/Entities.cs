@@ -8,8 +8,8 @@ public sealed class Org
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
-/// <summary>Hợp đồng bán xe (DMS.Sales): Draft -> Signed -> Deposited -> Paid -> Delivered -> Closed | Cancelled.</summary>
-public enum SalesStatus { Draft = 0, Deposited = 1, Paid = 2, Delivered = 3, Cancelled = 4, Signed = 5, Closed = 6 }
+/// <summary>Hợp đồng bán xe (DMS.Sales): Draft -> Signed -> Deposited -> BankPending -> Paid -> Delivered -> Closed | CancelRequested -> Cancelled | ReturnRequested -> Returned.</summary>
+public enum SalesStatus { Draft = 0, Deposited = 1, Paid = 2, Delivered = 3, Cancelled = 4, Signed = 5, Closed = 6, BankPending = 7, CancelRequested = 8, ReturnRequested = 9, Returned = 10 }
 
 public sealed class SalesOrder
 {
@@ -33,12 +33,37 @@ public sealed class SalesOrder
     public decimal ForfeitFee { get; set; }
     public decimal RefundAmount { get; set; }
     public string? CancelReason { get; set; }
+    public bool HasBankGuarantee { get; set; }
+    public string? AppliedPromoCode { get; set; }
+    public decimal PromoDiscount { get; set; }
+    public decimal PlatformFee { get; set; }
+    public decimal FreightCost { get; set; }
     public SalesStatus Status { get; set; } = SalesStatus.Draft;
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SignedAt { get; set; }
     public DateTime? DeliveredAt { get; set; }
     public DateTime? ClosedAt { get; set; }
     public DateTime? CancelledAt { get; set; }
+
+    public List<SalesOrderItem> Items { get; set; } = new();
+}
+
+/// <summary>Dòng chi tiết hợp đồng bán lẻ đa SKU / lô xe B2B Fleet.</summary>
+public sealed class SalesOrderItem
+{
+    public long Id { get; set; }
+    public long OrderId { get; set; }
+    public string SkuType { get; set; } = "Vehicle"; // Vehicle | Accessory | Warranty
+    public string Model { get; set; } = "";
+    public string? SpecCode { get; set; }
+    public string? ColorCode { get; set; }
+    public string? Vin { get; set; }
+    public int Quantity { get; set; } = 1;
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public decimal VatRate { get; set; } = 10m;
+    public decimal LineTotal { get; set; }
+    public string? Note { get; set; }
 }
 
 /// <summary>Hợp đồng nguyên tắc / HĐMB ký trước khi sinh đơn bán hàng (SalesContract).</summary>
@@ -85,8 +110,8 @@ public sealed class Payment
     public DateTime At { get; set; } = DateTime.Now;
 }
 
-/// <summary>Trạng thái lệnh xuất/giao xe: Pending -> Approved -> InTransit -> Delivered | Cancelled.</summary>
-public enum DeliveryOrderStatus { Pending = 0, Approved = 1, Delivered = 2, Cancelled = 3, InTransit = 4 }
+/// <summary>Trạng thái lệnh xuất/giao xe: Pending -> Approved -> InTransit -> Delivered | DeliveryFailed -> Rescheduled | Cancelled.</summary>
+public enum DeliveryOrderStatus { Pending = 0, Approved = 1, Delivered = 2, Cancelled = 3, InTransit = 4, DeliveryFailed = 5, Rescheduled = 6 }
 
 /// <summary>Lệnh giao xe / Lệnh xuất xe.</summary>
 public sealed class DeliveryOrder
@@ -124,7 +149,7 @@ public sealed class DeliveryOrder
 public enum DealerOrderType { Plan = 0, Unplan = 1 }
 
 /// <summary>Trạng thái đơn đặt hàng xe đại lý.</summary>
-public enum DealerOrderStatus { Pending = 0, Approved1 = 1, Approved2 = 2, Rejected = 3, Cancelled = 4 }
+public enum DealerOrderStatus { Pending = 0, Approved1 = 1, Approved2 = 2, Rejected = 3, Cancelled = 4, CreditHold = 5, VinAllocated = 6, Dispatched = 7, Completed = 8 }
 
 /// <summary>Đơn đặt hàng xe của Đại lý gửi Nhà phân phối.</summary>
 public sealed class DealerOrder
@@ -239,8 +264,8 @@ public sealed class QuotationItem
     public string? Note { get; set; }
 }
 
-/// <summary>Trạng thái hóa đơn bán xe.</summary>
-public enum InvoiceStatus { Issued = 0, Cancelled = 1 }
+/// <summary>Trạng thái hóa đơn bán xe (TT78 2.1.0 &amp; NĐ 70/2025).</summary>
+public enum InvoiceStatus { Issued = 0, Cancelled = 1, Adjusted = 2, Replaced = 3, CancelledWithMinute = 4 }
 
 /// <summary>Hóa đơn GTGT bán xe chuẩn TT78 2.1.0.</summary>
 public sealed class SalesInvoice
@@ -267,8 +292,31 @@ public sealed class SalesInvoice
     public string? CqtCode { get; set; }
     public string? LookupUrl { get; set; }
     public string? CancelReason { get; set; }
+    public string ActionType { get; set; } = "Original"; // Original | Adjust | Replace | CancelWithMinute
+    public string? RefInvoiceNo { get; set; }
+    public string? AdjustmentNote { get; set; }
+    public string? MinuteNo { get; set; }
+    public decimal AdjustAmount { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Issued;
     public DateTime IssuedAt { get; set; } = DateTime.Now;
+
+    public List<SalesInvoiceItem> Items { get; set; } = new();
+}
+
+/// <summary>Dòng hàng hóa dịch vụ đa thuế suất (0% / 5% / 8% / 10% / KCT) trên HĐĐT TT78.</summary>
+public sealed class SalesInvoiceItem
+{
+    public long Id { get; set; }
+    public long InvoiceId { get; set; }
+    public int LineNo { get; set; } = 1;
+    public string ItemName { get; set; } = "";
+    public string Unit { get; set; } = "Chiếc";
+    public decimal Quantity { get; set; } = 1m;
+    public decimal UnitPrice { get; set; }
+    public decimal VatRate { get; set; } = 10m; // 0, 5, 8, 10, -1 (KCT)
+    public decimal Subtotal { get; set; }
+    public decimal VatAmount { get; set; }
+    public decimal LineTotal { get; set; }
 }
 
 /// <summary>Nhật ký kiểm toán chuyển trạng thái & thao tác nghiệp vụ.</summary>
@@ -410,4 +458,187 @@ public sealed class MasterVinUnit
     public decimal CostPrice { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterVehicleColor
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string ColorCode { get; set; } = "";
+    public string ColorName { get; set; } = "";
+    public string ColorCategory { get; set; } = "Standard"; // Standard | Metallic | Special | TwoTone
+    public string HexCode { get; set; } = "#FFFFFF";
+    public string InteriorColorName { get; set; } = "Đen";
+    public decimal SurchargeAmount { get; set; }
+    public int EstimatedLeadDays { get; set; } = 7;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterPromotion
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PromoCode { get; set; } = "";
+    public string PromoName { get; set; } = "";
+    public string PromoType { get; set; } = "CashDiscount"; // CashDiscount | RegistrationSupport | AccessoryGift | InsuranceGift | EvCharging | MarketplaceVoucher
+    public string DiscountType { get; set; } = "FixedAmount"; // FixedAmount | Percentage
+    public decimal DiscountValue { get; set; }
+    public decimal MaxCapAmount { get; set; }
+    public string ApplicableChannels { get; set; } = "Showroom,Website,TikTok,Shopee,B2B_Fleet";
+    public bool IsStackable { get; set; }
+    public decimal TotalBudget { get; set; }
+    public decimal UsedBudget { get; set; }
+    public int MaxRedemptions { get; set; } = 100;
+    public int UsedRedemptions { get; set; }
+    public DateTime ValidFrom { get; set; } = DateTime.Today.AddDays(-30);
+    public DateTime ValidTo { get; set; } = DateTime.Today.AddDays(180);
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterWarehouse
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string WarehouseCode { get; set; } = "";
+    public string WarehouseName { get; set; } = "";
+    public string WarehouseType { get; set; } = "ShowroomLot"; // CentralFactory | PortYard | RegionalHub | ShowroomLot
+    public string DealerCode { get; set; } = "VN001";
+    public string Province { get; set; } = "Hà Nội";
+    public string? Address { get; set; }
+    public int CapacityUnits { get; set; } = 80;
+    public string? ManagerName { get; set; }
+    public string? ManagerPhone { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterTransporter
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TransporterCode { get; set; } = "";
+    public string TransporterName { get; set; } = "";
+    public string ServiceType { get; set; } = "CarCarrier"; // CarCarrier | Flatbed | ThirdParty3PL | SelfPickup
+    public string? TaxCode { get; set; }
+    public string? ContactPerson { get; set; }
+    public string? Phone { get; set; }
+    public string? DefaultPlateNos { get; set; }
+    public decimal BaseFeePerKm { get; set; } = 28_000m;
+    public int SlaHoursIntraCity { get; set; } = 12;
+    public int SlaHoursInterProvince { get; set; } = 48;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterBankPartner
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string BankCode { get; set; } = "";
+    public string BankName { get; set; } = "";
+    public decimal MaxLtvPercent { get; set; } = 80m;
+    public int MaxTenorMonths { get; set; } = 84;
+    public decimal PreferentialRate { get; set; } = 7.9m;
+    public int SlaApprovalDays { get; set; } = 2;
+    public string? ContactRmName { get; set; }
+    public string? ContactRmPhone { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterPaymentMethod
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string MethodCode { get; set; } = "";
+    public string MethodName { get; set; } = "";
+    public string MethodType { get; set; } = "BankTransfer"; // Cash | BankTransfer | VietQR | MiniPay | POS | BankDisbursement | MarketplaceEscrow
+    public string? BankAccountNo { get; set; }
+    public string? BankName { get; set; }
+    public decimal GatewayFeePercent { get; set; }
+    public bool AutoVerifyEnabled { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class MasterInvoiceSeries
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TemplateCode { get; set; } = "1";
+    public string SeriesCode { get; set; } = "C26TAA";
+    public int StartNumber { get; set; } = 1;
+    public int CurrentNumber { get; set; } = 100;
+    public int EndNumber { get; set; } = 999999;
+    public decimal DefaultTaxRate { get; set; } = 10m;
+    public string TvanProvider { get; set; } = "Hilo"; // Hilo | QinvoiceLite
+    public bool IsDefault { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+// ===== WAVE 2-3 WORKFLOW ENTITIES (Bank Loans, Refunds, SLA Automation) =====
+
+public sealed class BankLoanProfile
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string LoanNo { get; set; } = "";
+    public long OrderId { get; set; }
+    public string OrderCode { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string BankCode { get; set; } = "TCB";
+    public string BankName { get; set; } = "Techcombank";
+    public decimal LoanAmount { get; set; }
+    public decimal LtvPercent { get; set; } = 75m;
+    public int TenorMonths { get; set; } = 60;
+    public decimal InterestRate { get; set; } = 7.9m;
+    public string Status { get; set; } = "Submitted"; // Draft | Submitted | Appraised | GuaranteeIssued | Disbursed | Rejected
+    public string? GuaranteeNo { get; set; }
+    public string? RejectReason { get; set; }
+    public string? Note { get; set; }
+    public DateTime SubmittedAt { get; set; } = DateTime.Now;
+    public DateTime? ApprovedAt { get; set; }
+    public DateTime? DisbursedAt { get; set; }
+}
+
+public sealed class RefundVoucher
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string VoucherNo { get; set; } = "";
+    public long OrderId { get; set; }
+    public string OrderCode { get; set; } = "";
+    public string CustomerName { get; set; } = "";
+    public decimal PaidTotal { get; set; }
+    public decimal ForfeitFee { get; set; }
+    public decimal RefundAmount { get; set; }
+    public string Reason { get; set; } = "";
+    public string Status { get; set; } = "Pending"; // Pending | Approved | Paid | Rejected
+    public string MethodCode { get; set; } = "BankTransfer";
+    public string? BankAccountNo { get; set; }
+    public string? ApprovedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? ApprovedAt { get; set; }
+    public DateTime? PaidAt { get; set; }
+}
+
+public sealed class SlaAlert
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string AlertCode { get; set; } = "";
+    public string RuleId { get; set; } = "AUTO-01"; // AUTO-01..AUTO-08
+    public string Severity { get; set; } = "High"; // High | Medium | Low
+    public string EntityType { get; set; } = "";
+    public string EntityCode { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string? AssignedTo { get; set; }
+    public string Status { get; set; } = "Open"; // Open | Acknowledged | Resolved
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? ResolvedAt { get; set; }
 }

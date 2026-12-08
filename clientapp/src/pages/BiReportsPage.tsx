@@ -8,7 +8,7 @@ export const BiReportsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
   const [data, setData] = useState<any>(null);
   const [dealerFilter, setDealerFilter] = useState('');
-  const [activeTab, setActiveTab] = useState<'dealer' | 'model' | 'rep' | 'ar' | 'discount'>('dealer');
+  const [activeTab, setActiveTab] = useState<'dealer' | 'model' | 'rep' | 'ar' | 'discount' | 'allocation' | 'channel' | 'tax'>('dealer');
   const [loading, setLoading] = useState(true);
 
   const load = async (dealer = dealerFilter) => {
@@ -158,6 +158,9 @@ export const BiReportsPage: React.FC = () => {
                 <button type="button" className={`btn sm ${activeTab === 'rep' ? '' : 'ghost'}`} onClick={() => setActiveTab('rep')}>Hiệu suất TVBH &amp; Hoa hồng</button>
                 <button type="button" className={`btn sm ${activeTab === 'ar' ? '' : 'ghost'}`} onClick={() => setActiveTab('ar')}>Chi tiết Công nợ AR</button>
                 <button type="button" className={`btn sm ${activeTab === 'discount' ? '' : 'ghost'}`} onClick={() => setActiveTab('discount')}>Kiểm soát Chiết khấu</button>
+                <button type="button" className={`btn sm ${activeTab === 'allocation' ? '' : 'ghost'}`} onClick={() => setActiveTab('allocation')}>Phân bổ &amp; Tín dụng ĐL</button>
+                <button type="button" className={`btn sm ${activeTab === 'channel' ? '' : 'ghost'}`} onClick={() => setActiveTab('channel')}>Omnichannel &amp; OTD</button>
+                <button type="button" className={`btn sm ${activeTab === 'tax' ? '' : 'ghost'}`} onClick={() => setActiveTab('tax')}>Thuế TT78 &amp; Vay NH</button>
               </div>
             </div>
 
@@ -333,6 +336,116 @@ export const BiReportsPage: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {activeTab === 'allocation' && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã ĐL</th>
+                      <th>Đại lý</th>
+                      <th className="right">Số đơn</th>
+                      <th className="right">Đặt / Duyệt</th>
+                      <th className="right">Fill Rate %</th>
+                      <th className="right">Hạn mức TD</th>
+                      <th className="right">Công nợ</th>
+                      <th className="right">% Dùng HM</th>
+                      <th className="right">CreditHold</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.dealerAllocations || []).map((al: any) => (
+                      <tr key={al.dealerCode}>
+                        <td className="mono">{al.dealerCode}</td>
+                        <td><strong>{al.dealerName}</strong></td>
+                        <td className="right tnum">{al.ordersCount}</td>
+                        <td className="right tnum">{al.requestedQty} / <strong>{al.approvedQty}</strong></td>
+                        <td className="right tnum"><span className="badge info">{al.fillRatePercent}%</span></td>
+                        <td className="right tnum">{fmtMoney(al.creditLimit)}</td>
+                        <td className="right tnum">{fmtMoney(al.currentReceivable)}</td>
+                        <td className="right tnum"><span className={`badge ${al.creditUtilPercent >= 85 ? 'danger' : 'success'}`}>{al.creditUtilPercent}%</span></td>
+                        <td className="right tnum">{al.creditHoldCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activeTab === 'channel' && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Kênh Bán hàng</th>
+                      <th className="right">Tổng đơn</th>
+                      <th className="right">Đã giao</th>
+                      <th className="right">Hoàn / Hủy</th>
+                      <th className="right">GMV</th>
+                      <th className="right">Phí sàn &amp; VC</th>
+                      <th className="right">Net P&amp;L Kênh</th>
+                      <th className="right">Tỷ lệ hoàn %</th>
+                      <th className="right">OTD %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.channelLogistics || []).map((ch: any) => (
+                      <tr key={ch.channel}>
+                        <td><span className="badge primary">{ch.channel}</span></td>
+                        <td className="right tnum">{ch.ordersCount}</td>
+                        <td className="right tnum">{ch.deliveredCount}</td>
+                        <td className="right tnum">{ch.returnedCount}</td>
+                        <td className="right tnum">{fmtMoney(ch.gmv)}</td>
+                        <td className="right tnum">{fmtMoney(ch.platformFees)}</td>
+                        <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{fmtMoney(ch.netChannelPnl)}</td>
+                        <td className="right tnum">{ch.returnRatePercent}%</td>
+                        <td className="right tnum"><span className="badge success">{ch.otdRatePercent}%</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activeTab === 'tax' && data.taxAudit && (
+              <div style={{ display: 'grid', gap: 14 }}>
+                <div className="kpi-grid">
+                  <div className="kpi"><div className="kpi-label">Doanh thu VAT 8% (NQ giảm thuế)</div><div className="kpi-val">{fmtM(data.taxAudit.vat8Revenue)}</div></div>
+                  <div className="kpi"><div className="kpi-label">Doanh thu VAT 10%</div><div className="kpi-val">{fmtM(data.taxAudit.vat10Revenue)}</div></div>
+                  <div className="kpi"><div className="kpi-label">Tổng Thuế GTGT đã xuất</div><div className="kpi-val">{fmtM(data.taxAudit.totalVatCollected)}</div></div>
+                  <div className="kpi"><div className="kpi-label">Đơn đã giao chưa xuất HĐĐT</div><div className="kpi-val" style={{ color: data.taxAudit.uninvoicedDeliveredCount > 0 ? 'var(--err)' : 'var(--ok)' }}>{data.taxAudit.uninvoicedDeliveredCount}</div></div>
+                  <div className="kpi"><div className="kpi-label">Sai lệch đối soát HĐĐT</div><div className="kpi-val">{fmtM(data.taxAudit.reconcileDiff)}</div></div>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Mã Ngân hàng</th>
+                        <th>Tên Ngân hàng</th>
+                        <th className="right">Số Hồ sơ</th>
+                        <th className="right">Tổng giá trị vay</th>
+                        <th className="right">Đã cấp Bảo lãnh</th>
+                        <th className="right">Đã giải ngân</th>
+                        <th className="right">% Giải ngân</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.bankLoanPipeline || []).map((b: any) => (
+                        <tr key={b.bankCode}>
+                          <td className="mono">{b.bankCode}</td>
+                          <td><strong>{b.bankName}</strong></td>
+                          <td className="right tnum">{b.loansCount}</td>
+                          <td className="right tnum">{fmtMoney(b.totalLoanAmount)}</td>
+                          <td className="right tnum">{b.guaranteeIssuedCount}</td>
+                          <td className="right tnum">{b.disbursedCount}</td>
+                          <td className="right tnum"><span className="badge success">{b.disbursementRatePercent}%</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>

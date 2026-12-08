@@ -34,6 +34,8 @@ public interface IDeliveryOrderService
     Task<object?> ApproveAsync(string doNo);
     Task<object?> DispatchAsync(string doNo);
     Task<object?> CompleteAsync(string doNo, CompleteDeliveryOrderDto dto);
+    Task<object?> MarkFailedAsync(string doNo, string reason);
+    Task<object?> RescheduleAsync(string doNo, DateTime? newExpectedDate, string? note);
     Task<object?> CancelAsync(string doNo, string? reason);
     Task<object> StatsAsync();
 }
@@ -287,8 +289,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (order is null)
             throw new InvalidOperationException("Không tìm thấy hợp đồng bán xe liên kết.");
 
-        if (order.Status != SalesStatus.Paid && order.Paid < order.NetPrice)
-            throw new InvalidOperationException($"Hợp đồng {order.Code} chưa thanh toán đủ (đã nộp {order.Paid:N0}/{order.NetPrice:N0} đ) — chưa đủ điều kiện xuất kho bàn giao xe.");
+        if (order.Status != SalesStatus.Paid && order.Paid < order.NetPrice && !order.HasBankGuarantee)
+            throw new InvalidOperationException($"Hợp đồng {order.Code} chưa thanh toán đủ (đã nộp {order.Paid:N0}/{order.NetPrice:N0} đ) và chưa có Thư bảo lãnh Ngân hàng — chưa đủ điều kiện xuất kho bàn giao xe.");
 
         var deliveredTime = dto.ActualDeliveredAt ?? DateTime.Now;
         var prev = item.Status.ToString();
@@ -320,6 +322,44 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
             item.DeliveredAt,
             item.HandoverNote
         };
+    }
+
+    public async Task<object?> MarkFailedAsync(string doNo, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần nhập lý do giao xe thất bại / khách từ chối nhận.");
+        var item = await GetByNo(doNo);
+        if (item is null) return null;
+        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit))
+            throw new InvalidOperationException($"Chỉ lệnh đang Approved/InTransit mới ghi nhận Giao thất bại (hiện tại: {item.Status}).");
+
+        var prev = item.Status.ToString();
+        item.Status = DeliveryOrderStatus.DeliveryFailed;
+        item.Remark = string.IsNullOrWhiteSpace(item.Remark) ? $"[Thất bại: {reason.Trim()}]" : $"{item.Remark} | [Thất bại: {reason.Trim()}]";
+        if (!string.IsNullOrWhiteSpace(item.Vin))
+        {
+            var mv = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == item.Vin);
+            if (mv != null) mv.UnitStatus = "Reserved";
+        }
+        AddAudit(item.DeliveryOrderNo, "DeliveryFailed", prev, item.Status.ToString(), reason.Trim());
+        await db.SaveChangesAsync();
+        return new { item.DeliveryOrderNo, status = item.Status.ToString(), item.Remark };
+    }
+
+    public async Task<object?> RescheduleAsync(string doNo, DateTime? newExpectedDate, string? note)
+    {
+        var item = await GetByNo(doNo);
+        if (item is null) return null;
+        if (item.Status != DeliveryOrderStatus.DeliveryFailed)
+            throw new InvalidOperationException($"Chỉ lệnh Giao thất bại (DeliveryFailed) mới được hẹn lịch giao lại.");
+
+        var prev = item.Status.ToString();
+        item.Status = DeliveryOrderStatus.Rescheduled;
+        item.DeliveryExpectedDate = newExpectedDate ?? DateTime.Now.AddDays(2);
+        if (!string.IsNullOrWhiteSpace(note))
+            item.Remark = string.IsNullOrWhiteSpace(item.Remark) ? $"[Hẹn lại: {note.Trim()}]" : $"{item.Remark} | [Hẹn lại: {note.Trim()}]";
+        AddAudit(item.DeliveryOrderNo, "Reschedule", prev, item.Status.ToString(), $"Hẹn giao lại ngày {item.DeliveryExpectedDate:dd/MM/yyyy}");
+        await db.SaveChangesAsync();
+        return new { item.DeliveryOrderNo, status = item.Status.ToString(), item.DeliveryExpectedDate, item.Remark };
     }
 
     public async Task<object?> CancelAsync(string doNo, string? reason)

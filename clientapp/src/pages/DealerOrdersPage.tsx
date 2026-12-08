@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { apiFetch, fmtDT, fmtMoney } from '../api/client';
+import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -16,7 +16,8 @@ export const DealerOrdersPage: React.FC = () => {
 
   const [detail, setDetail] = useState<any>(null);
   const [app1Qtys, setApp1Qtys] = useState<Record<string, number>>({});
-  const [rejectModal, setRejectModal] = useState<{ orderNo: string; reason: string } | null>(null);
+  const [rejectModal, setRejectModal] = useState<{ orderNo: string; reason: string; mode: 'reject' | 'override' } | null>(null);
+  const [vinAllocInput, setVinAllocInput] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ dealerCode: 'VN001', dealerName: 'Hyundai Đông Đô', orderType: 'Plan', orderMonth: '2026-05', salesPolicyCode: 'CSC', model: 'Santa Fe 2.5 HTRAC', specCode: 'SF25-PRE', colorCode: 'Trắng', requestedQuantity: 3, unitPrice: 1240000000, remark: '' });
 
@@ -109,17 +110,32 @@ export const DealerOrdersPage: React.FC = () => {
     e.preventDefault();
     if (!rejectModal) return;
     try {
-      await apiFetch(`/api/dealer-orders/${encodeURIComponent(rejectModal.orderNo)}/reject`, {
+      const ep = rejectModal.mode === 'override'
+        ? `/api/v1/dealer-orders/${encodeURIComponent(rejectModal.orderNo)}/credit-override`
+        : `/api/dealer-orders/${encodeURIComponent(rejectModal.orderNo)}/reject`;
+      await apiFetch(ep, {
         method: 'POST',
         body: JSON.stringify({ reason: rejectModal.reason }),
       }, () => openLogin());
-      showFlash(true, `Đã từ chối đơn ${rejectModal.orderNo}`);
+      showFlash(true, `${rejectModal.mode === 'override' ? 'Đã mở khóa CreditHold' : 'Đã từ chối đơn'} ${rejectModal.orderNo}`);
       setRejectModal(null);
       await load(page, pageSize);
       if (detail?.orderNo === rejectModal.orderNo) await openDetail(rejectModal.orderNo);
     } catch (err: any) {
       showFlash(false, err.message);
     }
+  };
+
+  const b2bAction = async (orderNo: string, subPath: string, body?: any) => {
+    try {
+      await apiFetch(`/api/v1/dealer-orders/${encodeURIComponent(orderNo)}/${subPath}`, {
+        method: 'POST',
+        body: body ? JSON.stringify(body) : undefined,
+      }, () => openLogin());
+      showFlash(true, `Đã cập nhật ${orderNo} (${subPath})`);
+      await load(page, pageSize);
+      if (detail?.orderNo === orderNo) await openDetail(orderNo);
+    } catch (err: any) { showFlash(false, err.message); }
   };
 
   const cols: ColumnDef<any>[] = [
@@ -138,11 +154,13 @@ export const DealerOrdersPage: React.FC = () => {
       <div className="card-header">
         <div>
           <h2 className="card-title">Đơn Đặt hàng Đại lý B2B (Wholesale Plan &amp; Unplan)</h2>
-          <div className="muted">Pending → Approved1 (Cắt SL &amp; tính lại tổng DB) → Approved2 | Rejected</div>
+          <div className="muted">Pending → CreditHold / Approved1 → Approved2 → VinAllocated → Dispatched → Completed</div>
         </div>
-        <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} /> Tạo Đơn Đại lý
-        </button>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Tạo Đơn Đại lý</button>
+        </div>
       </div>
 
       <div className="filter-bar">
@@ -151,8 +169,12 @@ export const DealerOrdersPage: React.FC = () => {
           <select value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
             <option value="">Tất cả</option>
             <option value="Pending">Pending (Chờ duyệt C1)</option>
+            <option value="CreditHold">CreditHold (Vượt hạn mức TD)</option>
             <option value="Approved1">Approved1 (Duyệt C1)</option>
             <option value="Approved2">Approved2 (Chốt C2)</option>
+            <option value="VinAllocated">VinAllocated (Đã gán VIN)</option>
+            <option value="Dispatched">Dispatched (Đang xuất B2B)</option>
+            <option value="Completed">Completed (Hoàn tất)</option>
             <option value="Rejected">Rejected (Từ chối)</option>
             <option value="Cancelled">Cancelled (Đã hủy)</option>
           </select>
@@ -230,12 +252,24 @@ export const DealerOrdersPage: React.FC = () => {
                 </table>
               </div>
               {detail.rejectReason && <div className="flash err" style={{ marginTop: 12 }}>Lý do từ chối: {detail.rejectReason}</div>}
+              {detail.status === 'Approved2' && (
+                <div style={{ marginTop: 12 }}>
+                  <label>Phân bổ Số khung VIN xuất kho B2B (cách nhau dấu phẩy)</label>
+                  <div className="row">
+                    <input value={vinAllocInput} onChange={(e) => setVinAllocInput(e.target.value)} placeholder="KMHS26VIN00000101, KMHT26VIN00000201" />
+                    <button type="button" className="btn sm primary" onClick={() => b2bAction(detail.orderNo, 'allocate-vins', { vins: vinAllocInput.split(',').map((s) => s.trim()).filter(Boolean) })}>Phân bổ VIN</button>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="drawer-foot">
               {detail.status === 'Pending' && <button type="button" className="btn sm primary" onClick={approve1}>Duyệt Cấp 1 (Lưu SL duyệt)</button>}
+              {detail.status === 'CreditHold' && <button type="button" className="btn sm warning" onClick={() => setRejectModal({ orderNo: detail.orderNo, reason: '', mode: 'override' })}>Mở khóa Tín dụng (CFO)</button>}
               {detail.status === 'Approved1' && <button type="button" className="btn sm success" onClick={() => approve2(detail.orderNo)}>Chốt Duyệt Cấp 2</button>}
-              {(detail.status === 'Pending' || detail.status === 'Approved1') && (
-                <button type="button" className="btn sm danger" onClick={() => setRejectModal({ orderNo: detail.orderNo, reason: '' })}>Từ chối</button>
+              {(detail.status === 'Approved2' || detail.status === 'VinAllocated') && <button type="button" className="btn sm teal" onClick={() => b2bAction(detail.orderNo, 'dispatch')}>Xuất kho B2B</button>}
+              {(detail.status === 'Dispatched' || detail.status === 'VinAllocated') && <button type="button" className="btn sm success" onClick={() => b2bAction(detail.orderNo, 'complete')}>Hoàn tất B2B</button>}
+              {(detail.status === 'Pending' || detail.status === 'Approved1' || detail.status === 'CreditHold') && (
+                <button type="button" className="btn sm danger" onClick={() => setRejectModal({ orderNo: detail.orderNo, reason: '', mode: 'reject' })}>Từ chối</button>
               )}
             </div>
           </div>
@@ -277,16 +311,16 @@ export const DealerOrdersPage: React.FC = () => {
         <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setRejectModal(null); }}>
           <form className="modal" style={{ width: 'min(440px, 100%)' }} onSubmit={handleReject}>
             <div className="modal-head">
-              <h2>Từ chối Đơn Đại lý — {rejectModal.orderNo}</h2>
+              <h2>{rejectModal.mode === 'override' ? 'Mở khóa CreditHold' : 'Từ chối Đơn Đại lý'} — {rejectModal.orderNo}</h2>
               <button type="button" className="btn xs gray" onClick={() => setRejectModal(null)}>Đóng</button>
             </div>
             <div className="modal-body">
-              <label>Lý do từ chối *</label>
-              <textarea required rows={3} value={rejectModal.reason} onChange={(e) => setRejectModal({ ...rejectModal, reason: e.target.value })} placeholder="Nhập lý do từ chối thực tế..." />
+              <label>{rejectModal.mode === 'override' ? 'Lý do phê duyệt vượt hạn mức tín dụng *' : 'Lý do từ chối *'}</label>
+              <textarea required rows={3} value={rejectModal.reason} onChange={(e) => setRejectModal({ ...rejectModal, reason: e.target.value })} placeholder="Nhập nội dung thực tế..." />
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setRejectModal(null)}>Đóng</button>
-              <button type="submit" className="btn danger sm">Xác nhận Từ chối</button>
+              <button type="submit" className={`btn sm ${rejectModal.mode === 'override' ? 'warning' : 'danger'}`}>{rejectModal.mode === 'override' ? 'Mở khóa' : 'Xác nhận Từ chối'}</button>
             </div>
           </form>
         </div>

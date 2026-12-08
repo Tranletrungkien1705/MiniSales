@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer } from 'lucide-react';
+import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
 import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
@@ -17,12 +17,12 @@ export const OrdersPage: React.FC = () => {
   const [detail, setDetail] = useState<any>(null);
   const [availableVins, setAvailableVins] = useState<any[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ customerName: '', phone: '', vin: '', model: 'Tucson 2.0 Đặc Biệt', dealerCode: 'VN001', channel: 'Showroom', listPrice: 939000000, discount: 20000000, vatRate: 10 });
+  const [form, setForm] = useState({ customerName: '', phone: '', vin: '', model: 'Tucson 2.0 Đặc Biệt', dealerCode: 'VN001', channel: 'Showroom', listPrice: 939000000, discount: 20000000, vatRate: 10, promoCode: '' });
 
   const [payModal, setPayModal] = useState<{ code: string; kind: 'Deposit' | 'Payment'; amount: number; methodCode: string; refNo: string } | null>(null);
   const [vinModal, setVinModal] = useState<{ code: string; vin: string } | null>(null);
   const [invModal, setInvModal] = useState<{ code: string; taxCode: string; address: string; vatRate: number } | null>(null);
-  const [cancelModal, setCancelModal] = useState<{ code: string; paid: number; reason: string; forfeitFee: number } | null>(null);
+  const [cancelModal, setCancelModal] = useState<{ code: string; paid: number; reason: string; forfeitFee: number; mode: 'cancel' | 'request-cancel' | 'request-return' } | null>(null);
 
   const load = async (pg = page, sz = pageSize) => {
     try {
@@ -153,11 +153,19 @@ export const OrdersPage: React.FC = () => {
     e.preventDefault();
     if (!cancelModal) return;
     try {
-      const r = await apiFetch<any>(`/api/v1/orders/${encodeURIComponent(cancelModal.code)}/cancel`, {
+      const ep = cancelModal.mode === 'request-cancel'
+        ? `/api/v1/orders/${encodeURIComponent(cancelModal.code)}/request-cancel`
+        : cancelModal.mode === 'request-return'
+          ? `/api/v1/orders/${encodeURIComponent(cancelModal.code)}/request-return`
+          : `/api/v1/orders/${encodeURIComponent(cancelModal.code)}/cancel`;
+      const body = cancelModal.mode === 'request-return'
+        ? { reason: cancelModal.reason, restockingFee: Number(cancelModal.forfeitFee) }
+        : { reason: cancelModal.reason, forfeitFee: Number(cancelModal.forfeitFee) };
+      const r = await apiFetch<any>(ep, {
         method: 'POST',
-        body: JSON.stringify({ reason: cancelModal.reason, forfeitFee: Number(cancelModal.forfeitFee) }),
+        body: JSON.stringify(body),
       }, () => openLogin());
-      showFlash(true, `Đã hủy đơn ${r.code} (Hoàn cọc: ${fmtMoney(r.refundAmount)})`);
+      showFlash(true, `Cập nhật ${r.code}: ${r.status}`);
       const c = cancelModal.code;
       setCancelModal(null);
       await load(page, pageSize);
@@ -165,6 +173,15 @@ export const OrdersPage: React.FC = () => {
     } catch (err: any) {
       showFlash(false, err.message);
     }
+  };
+
+  const doCompleteReturn = async (code: string) => {
+    try {
+      await apiFetch(`/api/v1/orders/${encodeURIComponent(code)}/complete-return`, { method: 'POST' }, () => openLogin());
+      showFlash(true, `Đã nhập hoàn kho VIN & lập chứng từ hoàn trả (${code})`);
+      await load(page, pageSize);
+      if (detail?.code === code) await openDetail(code);
+    } catch (err: any) { showFlash(false, err.message); }
   };
 
   const cols: ColumnDef<any>[] = [
@@ -187,11 +204,13 @@ export const OrdersPage: React.FC = () => {
       <div className="card-header">
         <div>
           <h2 className="card-title">Đơn Bán hàng &amp; Thu tiền (SalesOrder)</h2>
-          <div className="muted">Draft → Signed → Deposited → Paid → Delivered (qua Lệnh giao xe DO) → Closed | Cancelled (Hoàn cọc &amp; Nhả VIN)</div>
+          <div className="muted">Draft → Signed → Deposited → BankPending → Paid → Delivered (qua DO) → Closed | CancelRequested / ReturnRequested</div>
         </div>
-        <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} /> Tạo Đơn bán mới
-        </button>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Tạo Đơn bán mới</button>
+        </div>
       </div>
 
       <div className="filter-bar">
@@ -202,10 +221,14 @@ export const OrdersPage: React.FC = () => {
             <option value="Draft">Draft (Nháp)</option>
             <option value="Signed">Signed (Đã ký)</option>
             <option value="Deposited">Deposited (Đã đặt cọc)</option>
+            <option value="BankPending">BankPending (Chờ giải ngân NH)</option>
             <option value="Paid">Paid (Thanh toán đủ)</option>
             <option value="Delivered">Delivered (Đã bàn giao)</option>
             <option value="Closed">Closed (Đã đóng hồ sơ)</option>
+            <option value="CancelRequested">CancelRequested (Chờ duyệt hủy)</option>
             <option value="Cancelled">Cancelled (Đã hủy)</option>
+            <option value="ReturnRequested">ReturnRequested (Chờ hoàn hàng)</option>
+            <option value="Returned">Returned (Đã hoàn kho)</option>
           </select>
         </div>
         <div className="f-item">
@@ -250,9 +273,31 @@ export const OrdersPage: React.FC = () => {
               <div className="dl">
                 <div className="dl-item"><span className="k">Khách hàng</span><span className="v">{detail.customerName} ({detail.phone})</span></div>
                 <div className="dl-item"><span className="k">Dòng xe / VIN</span><span className="v">{detail.model}<div className="mono">{detail.vin || 'Chưa gán VIN'}</div></span></div>
-                <div className="dl-item"><span className="k">Giá trị ròng</span><span className="v">{fmtMoney(detail.netPrice)} (VAT {detail.vatRate}%)</span></div>
+                <div className="dl-item"><span className="k">Giá trị ròng</span><span className="v">{fmtMoney(detail.netPrice)} (VAT {detail.vatRate}%){detail.appliedPromoCode && <div className="muted">CTKM: {detail.appliedPromoCode} (-{fmtMoney(detail.promoDiscount)})</div>}</span></div>
                 <div className="dl-item"><span className="k">Đã thu / Còn lại</span><span className="v">{fmtMoney(detail.paid)} / <strong style={{ color: detail.outstanding > 0 ? 'var(--err)' : 'var(--ok)' }}>{fmtMoney(detail.outstanding)}</strong></span></div>
               </div>
+
+              {(detail.items || []).length > 0 && (
+                <>
+                  <div className="section-h">Chi tiết Dòng Sản phẩm &amp; Phụ kiện ({detail.items.length})</div>
+                  <div className="table-wrap" style={{ marginBottom: 14 }}>
+                    <table>
+                      <thead><tr><th>Loại</th><th>Dòng xe / SKU</th><th>VIN</th><th className="right">SL</th><th className="right">Thành tiền</th></tr></thead>
+                      <tbody>
+                        {detail.items.map((it: any) => (
+                          <tr key={it.id}>
+                            <td><span className="badge info">{it.skuType}</span></td>
+                            <td><strong>{it.model}</strong><div className="muted">{it.note || '—'}</div></td>
+                            <td className="mono">{it.vin || '—'}</td>
+                            <td className="right tnum">{it.quantity}</td>
+                            <td className="right tnum"><strong>{fmtMoney(it.lineTotal)}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
 
               <div className="section-h">Phiếu thu / Hoàn cọc ({detail.payments?.length || 0})</div>
               <div className="table-wrap" style={{ marginBottom: 14 }}>
@@ -322,7 +367,7 @@ export const OrdersPage: React.FC = () => {
               {detail.status === 'Draft' && (
                 <button type="button" className="btn xs primary" onClick={() => doSign(detail.code)}>Ký HĐ</button>
               )}
-              {detail.status !== 'Delivered' && detail.status !== 'Closed' && detail.status !== 'Cancelled' && (
+              {detail.status !== 'Delivered' && detail.status !== 'Closed' && detail.status !== 'Cancelled' && detail.status !== 'Returned' && (
                 <>
                   <button type="button" className="btn xs ghost" onClick={() => openAssignVin(detail.code, detail.vin)}>Gán VIN</button>
                   {detail.outstanding > 0 && (
@@ -331,8 +376,15 @@ export const OrdersPage: React.FC = () => {
                       <button type="button" className="btn xs success" onClick={() => setPayModal({ code: detail.code, kind: 'Payment', amount: detail.outstanding, methodCode: 'BankTransfer', refNo: `PAY-${detail.code}` })}>Thu Đủ</button>
                     </>
                   )}
-                  <button type="button" className="btn xs danger" onClick={() => setCancelModal({ code: detail.code, paid: detail.paid, reason: '', forfeitFee: 0 })}>Hủy HĐ</button>
+                  <button type="button" className="btn xs warning" onClick={() => setCancelModal({ code: detail.code, paid: detail.paid, reason: '', forfeitFee: 0, mode: 'request-cancel' })}>Đề xuất Hủy</button>
+                  <button type="button" className="btn xs danger" onClick={() => setCancelModal({ code: detail.code, paid: detail.paid, reason: '', forfeitFee: 0, mode: 'cancel' })}>Hủy HĐ</button>
                 </>
+              )}
+              {detail.status === 'Delivered' && (
+                <button type="button" className="btn xs warning" onClick={() => setCancelModal({ code: detail.code, paid: detail.paid, reason: '', forfeitFee: 0, mode: 'request-return' })}>Yêu cầu Hoàn trả</button>
+              )}
+              {detail.status === 'ReturnRequested' && (
+                <button type="button" className="btn xs danger" onClick={() => doCompleteReturn(detail.code)}>Chốt Hoàn kho &amp; Nhả VIN</button>
               )}
               {(detail.status === 'Paid' || detail.status === 'Delivered' || detail.status === 'Closed') && !detail.invoiceNo && (
                 <button type="button" className="btn xs teal" onClick={() => setInvModal({ code: detail.code, taxCode: '', address: '', vatRate: detail.vatRate || 10 })}>Xuất HĐĐT TT78</button>
@@ -370,6 +422,7 @@ export const OrdersPage: React.FC = () => {
               </div>
               <div><label>Giá niêm yết (đ) *</label><input type="number" required value={form.listPrice} onChange={(e) => setForm({ ...form, listPrice: Number(e.target.value) })} /></div>
               <div><label>Giảm giá (đ)</label><input type="number" value={form.discount} onChange={(e) => setForm({ ...form, discount: Number(e.target.value) })} /></div>
+              <div><label>Mã Khuyến mãi (CTKM)</label><input value={form.promoCode} onChange={(e) => setForm({ ...form, promoCode: e.target.value })} placeholder="VD: KM-TET-26" /></div>
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setCreateOpen(false)}>Hủy</button>
@@ -470,27 +523,43 @@ export const OrdersPage: React.FC = () => {
         <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCancelModal(null); }}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handleCancel}>
             <div className="modal-head">
-              <h2>Hủy Hợp đồng &amp; Hoàn cọc — {cancelModal.code}</h2>
+              <h2>
+                {cancelModal.mode === 'request-cancel'
+                  ? 'Đề xuất Hủy HĐ & Lập Phiếu hoàn cọc'
+                  : cancelModal.mode === 'request-return'
+                    ? 'Yêu cầu Hoàn trả xe (Return)'
+                    : 'Hủy Hợp đồng & Hoàn cọc'} — {cancelModal.code}
+              </h2>
               <button type="button" className="btn xs gray" onClick={() => setCancelModal(null)}>Đóng</button>
             </div>
             <div className="modal-body">
               <div className="muted" style={{ marginBottom: 10 }}>
-                Số tiền khách đã nộp: <strong>{fmtMoney(cancelModal.paid)}</strong>. Hệ thống sẽ tự động nhả VIN và hủy Lệnh giao xe đang mở.
+                Số tiền khách đã nộp: <strong>{fmtMoney(cancelModal.paid)}</strong>.{' '}
+                {cancelModal.mode === 'request-cancel'
+                  ? 'Hệ thống sẽ chuyển đơn sang CancelRequested và tạo Phiếu chi hoàn cọc chờ kế toán duyệt.'
+                  : cancelModal.mode === 'request-return'
+                    ? 'Sau khi xác nhận hoàn kho, VIN sẽ được nhả về Available và lập chứng từ hoàn trả.'
+                    : 'Hệ thống sẽ tự động nhả VIN và hủy Lệnh giao xe đang mở.'}
               </div>
-              {cancelModal.paid > 0 && (
+              {(cancelModal.paid > 0 || cancelModal.mode === 'request-return') && (
                 <div style={{ marginBottom: 10 }}>
-                  <label>Phí phạt hủy cọc (đ) — Hoàn lại: {fmtMoney(Math.max(0, cancelModal.paid - cancelModal.forfeitFee))}</label>
-                  <input type="number" min={0} max={cancelModal.paid} value={cancelModal.forfeitFee} onChange={(e) => setCancelModal({ ...cancelModal, forfeitFee: Number(e.target.value) })} />
+                  <label>
+                    {cancelModal.mode === 'request-return' ? 'Phí hoàn trả / khấu hao (đ)' : 'Phí phạt hủy cọc (đ)'} — Hoàn lại:{' '}
+                    {fmtMoney(Math.max(0, cancelModal.paid - cancelModal.forfeitFee))}
+                  </label>
+                  <input type="number" min={0} max={Math.max(cancelModal.paid, 9999999999)} value={cancelModal.forfeitFee} onChange={(e) => setCancelModal({ ...cancelModal, forfeitFee: Number(e.target.value) })} />
                 </div>
               )}
               <div>
-                <label>Lý do hủy hợp đồng *</label>
-                <textarea required rows={3} value={cancelModal.reason} onChange={(e) => setCancelModal({ ...cancelModal, reason: e.target.value })} placeholder="Nhập lý do hủy thực tế..." />
+                <label>{cancelModal.mode === 'request-return' ? 'Lý do hoàn trả xe *' : 'Lý do hủy hợp đồng *'}</label>
+                <textarea required rows={3} value={cancelModal.reason} onChange={(e) => setCancelModal({ ...cancelModal, reason: e.target.value })} placeholder="Nhập lý do thực tế..." />
               </div>
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setCancelModal(null)}>Đóng</button>
-              <button type="submit" className="btn danger sm">Xác nhận Hủy HĐ</button>
+              <button type="submit" className="btn danger sm">
+                {cancelModal.mode === 'request-cancel' ? 'Gửi Đề xuất Hủy' : cancelModal.mode === 'request-return' ? 'Gửi Yêu cầu Hoàn trả' : 'Xác nhận Hủy HĐ'}
+              </button>
             </div>
           </form>
         </div>

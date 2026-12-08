@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
-import { apiFetch, fmtDate, fmtMoney } from '../api/client';
+import { AlertTriangle, FileSpreadsheet, Plus, Printer, Trash2 } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDate, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -192,9 +192,13 @@ export const QuotationsPage: React.FC = () => {
           <h2 className="card-title">Báo giá Bán xe Đa dòng &amp; Kiểm soát Chiết khấu (&gt;10% Guard)</h2>
           <div className="muted">Chiết khấu vượt 10% bắt buộc trình duyệt &amp; phê duyệt trước khi gửi khách hoặc chốt hợp đồng</div>
         </div>
-        <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} /> Tạo Báo giá đa dòng
-        </button>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
+            <Plus size={14} /> Tạo Báo giá đa dòng
+          </button>
+        </div>
       </div>
 
       <div className="filter-bar">

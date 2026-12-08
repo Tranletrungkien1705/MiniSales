@@ -1,25 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Award,
   BarChart3,
+  BellRing,
   Building2,
   Car,
   ClipboardCheck,
+  CreditCard,
   DollarSign,
   FileSpreadsheet,
   FileText,
   History,
   KeyRound,
+  Landmark,
   Layers,
   LayoutDashboard,
+  Menu,
+  Palette,
   Printer,
   Receipt,
+  RotateCcw,
   Search,
   ShoppingBag,
   Tag,
   Truck,
   UserCheck,
   Users,
+  Warehouse,
+  X,
 } from 'lucide-react';
 import { downloadBinary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -34,24 +43,34 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Bảng điều hành Bán hàng', group: 'Tổng quan & BI', icon: <LayoutDashboard size={15} /> },
-  { path: '/reports/bi', label: 'Báo cáo BI & Doanh thu', group: 'Tổng quan & BI', icon: <BarChart3 size={15} /> },
+  { path: '/reports/bi', label: 'Báo cáo BI (8 Góc nhìn)', group: 'Tổng quan & BI', icon: <BarChart3 size={15} /> },
+  { path: '/sla-alerts', label: 'Trung tâm SLA Tự động', group: 'Tổng quan & BI', icon: <BellRing size={15} /> },
   { path: '/audit', label: 'Nhật ký Kiểm toán', group: 'Tổng quan & BI', icon: <History size={15} /> },
 
   { path: '/leads', label: 'Khách hàng tiềm năng (Lead)', group: 'Quy trình Lead-to-Cash', icon: <Users size={15} /> },
   { path: '/quotations', label: 'Báo giá bán xe (CK >10%)', group: 'Quy trình Lead-to-Cash', icon: <FileText size={15} /> },
   { path: '/contracts', label: 'Hợp đồng mua bán (HĐMB)', group: 'Quy trình Lead-to-Cash', icon: <ClipboardCheck size={15} /> },
   { path: '/orders', label: 'Đơn bán hàng & Thu tiền', group: 'Quy trình Lead-to-Cash', icon: <ShoppingBag size={15} /> },
-  { path: '/invoices', label: 'Hóa đơn GTGT (TT78)', group: 'Quy trình Lead-to-Cash', icon: <Receipt size={15} /> },
+  { path: '/bank-loans', label: 'Hồ sơ Vay & Bảo lãnh NH', group: 'Quy trình Lead-to-Cash', icon: <Landmark size={15} /> },
+  { path: '/refunds', label: 'Phiếu chi Hoàn cọc', group: 'Quy trình Lead-to-Cash', icon: <RotateCcw size={15} /> },
+  { path: '/invoices', label: 'Hóa đơn GTGT (TT78 & NĐ70)', group: 'Quy trình Lead-to-Cash', icon: <Receipt size={15} /> },
 
   { path: '/delivery-orders', label: 'Lệnh giao xe & VIN (DO)', group: 'Giao nhận & Đại lý B2B', icon: <Truck size={15} /> },
   { path: '/dealer-orders', label: 'Đơn đặt hàng Đại lý B2B', group: 'Giao nhận & Đại lý B2B', icon: <Layers size={15} /> },
 
   { path: '/masters/customers', label: 'Khách hàng B2C / B2B', group: 'Danh mục Master', icon: <Users size={15} /> },
   { path: '/masters/models', label: 'Dòng xe & Phiên bản', group: 'Danh mục Master', icon: <Car size={15} /> },
+  { path: '/masters/colors', label: 'Bảng màu Ngoại/Nội thất', group: 'Danh mục Master', icon: <Palette size={15} /> },
   { path: '/masters/dealers', label: 'Đại lý & Showroom', group: 'Danh mục Master', icon: <Building2 size={15} /> },
   { path: '/masters/sales-reps', label: 'TVBH & Bậc hoa hồng', group: 'Danh mục Master', icon: <UserCheck size={15} /> },
   { path: '/masters/price-rules', label: 'Bảng giá & Quy tắc CK', group: 'Danh mục Master', icon: <Tag size={15} /> },
+  { path: '/masters/promotions', label: 'Khuyến mãi & Ngân sách', group: 'Danh mục Master', icon: <Award size={15} /> },
   { path: '/masters/vins', label: 'Kho Số khung (VIN)', group: 'Danh mục Master', icon: <KeyRound size={15} /> },
+  { path: '/masters/warehouses', label: 'Kho bãi & Điểm tập kết', group: 'Danh mục Master', icon: <Warehouse size={15} /> },
+  { path: '/masters/transporters', label: 'Đơn vị Vận tải 3PL', group: 'Danh mục Master', icon: <Truck size={15} /> },
+  { path: '/masters/banks', label: 'Đối tác Ngân hàng', group: 'Danh mục Master', icon: <Landmark size={15} /> },
+  { path: '/masters/payment-methods', label: 'Phương thức Thanh toán', group: 'Danh mục Master', icon: <CreditCard size={15} /> },
+  { path: '/masters/invoice-series', label: 'Dải số HĐĐT TT78', group: 'Danh mục Master', icon: <Receipt size={15} /> },
 ];
 
 const TOP_GROUPS = [
@@ -64,6 +83,7 @@ const TOP_GROUPS = [
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { session, loadingSession, openLogin, logout, flash, clearFlash, showFlash } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -96,6 +116,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, [cmdQuery]);
 
   useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -103,6 +127,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         setCmdQuery('');
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
+        setMobileOpen(false);
       }
     };
     window.addEventListener('keydown', handler);
@@ -123,11 +148,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
-        <div className="vc-brand" onClick={() => navigate('/')}>
-          <div className="vc-brand-mark">MS</div>
-          <div>
-            <div className="vc-brand-name">MiniSales</div>
-            <div className="vc-brand-sub">Lead-to-Cash &amp; B2B Dealer</div>
+        <div className="vc-topbar-left">
+          <button
+            type="button"
+            className="vc-mobile-toggle"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label="Mở menu điều hướng"
+          >
+            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+          <div className="vc-brand" onClick={() => navigate('/')}>
+            <div className="vc-brand-mark">MS</div>
+            <div>
+              <div className="vc-brand-name">MiniSales</div>
+              <div className="vc-brand-sub">Lead-to-Cash &amp; B2B Dealer</div>
+            </div>
           </div>
         </div>
 
@@ -138,8 +173,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               to={g.path}
               className={() =>
                 `vc-top-tab ${
-                  (g.path === '/' && (location.pathname === '/' || location.pathname.startsWith('/reports') || location.pathname === '/audit')) ||
-                  (g.path === '/leads' && ['/leads', '/quotations', '/contracts', '/orders', '/invoices'].includes(location.pathname)) ||
+                  (g.path === '/' && (location.pathname === '/' || location.pathname.startsWith('/reports') || location.pathname === '/audit' || location.pathname === '/sla-alerts')) ||
+                  (g.path === '/leads' && ['/leads', '/quotations', '/contracts', '/orders', '/bank-loans', '/refunds', '/invoices'].includes(location.pathname)) ||
                   (g.path === '/delivery-orders' && ['/delivery-orders', '/dealer-orders'].includes(location.pathname)) ||
                   (g.path === '/masters/models' && location.pathname.startsWith('/masters'))
                     ? 'active'
@@ -160,14 +195,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <Printer size={14} /> In / Tải PDF
           </button>
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQuery(''); }}>
-            <Search size={13} /> Tìm nhanh <span className="vc-kbd">Ctrl+K</span>
+            <Search size={13} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
           </button>
-          <a className="vc-top-btn" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">
+          <a className="vc-top-btn vc-hide-sm" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">
             Portal ↗
           </a>
           {session.authenticated ? (
             <>
-              <span className="vc-top-btn" title={session.email || ''}>
+              <span className="vc-top-btn vc-hide-sm" title={session.email || ''}>
                 {session.name || session.email || 'Admin'}
               </span>
               <button type="button" className="vc-top-btn" onClick={logout}>
@@ -183,7 +218,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </header>
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileOpen && <div className="vc-mobile-backdrop" onClick={() => setMobileOpen(false)} />}
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng Nghiệp vụ</span>
             <button
@@ -193,6 +229,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               title="Thu gọn / Mở rộng menu"
             >
               ⇄
+            </button>
+            <button
+              type="button"
+              className="btn xs gray vc-mobile-only"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Đóng menu"
+            >
+              <X size={14} />
             </button>
           </div>
 

@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using MiniSales.Models;
 using Serilog;
@@ -6,6 +7,66 @@ namespace MiniSales.Data;
 
 public static class Seeder
 {
+    private static async Task ExecuteDdlAsync(AppDbContext db, IEnumerable<string> statements, string engineName)
+    {
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync();
+        try
+        {
+            foreach (var sql in statements)
+            {
+                try
+                {
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = sql;
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("{Engine} migration ({Sql}): {Msg}", engineName, sql, ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            if (shouldClose) await conn.CloseAsync();
+        }
+    }
+
+    private static async Task AddMissingSqliteColumnsAsync(AppDbContext db, Dictionary<string, (string Col, string Def)[]> delta)
+    {
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync();
+        try
+        {
+            foreach (var (table, cols) in delta)
+            {
+                var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                await using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = $"PRAGMA table_info(\"{table}\");";
+                    await using var reader = await cmd.ExecuteReaderAsync();
+                    while (await reader.ReadAsync()) existing.Add(reader.GetString(1));
+                }
+                foreach (var (col, colDef) in cols)
+                {
+                    if (!existing.Contains(col))
+                    {
+                        await using var alter = conn.CreateCommand();
+                        alter.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{col}\" {colDef};";
+                        await alter.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (shouldClose) await conn.CloseAsync();
+        }
+    }
+
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
@@ -14,6 +75,7 @@ public static class Seeder
         {
             var sqls = new[]
             {
+                "CREATE TABLE IF NOT EXISTS OrderItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrderId INTEGER NOT NULL, SkuType TEXT NOT NULL DEFAULT 'Vehicle', Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, Vin TEXT, Quantity INTEGER NOT NULL DEFAULT 1, UnitPrice REAL NOT NULL DEFAULT 0, DiscountAmount REAL NOT NULL DEFAULT 0, VatRate REAL NOT NULL DEFAULT 10, LineTotal REAL NOT NULL DEFAULT 0, Note TEXT, FOREIGN KEY(OrderId) REFERENCES Orders(Id) ON DELETE CASCADE)",
                 "CREATE TABLE IF NOT EXISTS DeliveryOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DeliveryOrderNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, DealerCode TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, Vin TEXT, Model TEXT NOT NULL, RecipientName TEXT NOT NULL, RecipientPhone TEXT NOT NULL, DeliveryAddress TEXT NOT NULL, TransporterName TEXT, PlateNo TEXT, PdiPassed INTEGER NOT NULL DEFAULT 1, OdoKm INTEGER NOT NULL DEFAULT 0, KeyCount INTEGER NOT NULL DEFAULT 2, DeliveryExpectedDate TEXT, DeliveredAt TEXT, Status INTEGER NOT NULL, Remark TEXT, HandoverNote TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT, DispatchedAt TEXT, CancelledAt TEXT)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeliveryOrders_OrgId_DeliveryOrderNo ON DeliveryOrders(OrgId, DeliveryOrderNo)",
                 "CREATE TABLE IF NOT EXISTS DealerOrders (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, OrderNo TEXT NOT NULL, DealerCode TEXT NOT NULL, DealerName TEXT NOT NULL, OrderType INTEGER NOT NULL, OrderMonth TEXT NOT NULL, SalesPolicyCode TEXT, Status INTEGER NOT NULL, TotalQuantity INTEGER NOT NULL, TotalAmount REAL NOT NULL, Remark TEXT, RejectReason TEXT, CreatedAt TEXT NOT NULL, Approved1At TEXT, Approved2At TEXT, CancelledAt TEXT)",
@@ -26,27 +88,61 @@ public static class Seeder
                 "CREATE TABLE IF NOT EXISTS QuotationItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, QuotationId INTEGER NOT NULL, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, Quantity INTEGER NOT NULL DEFAULT 1, UnitPrice REAL NOT NULL, DiscountAmount REAL NOT NULL DEFAULT 0, PromoAmount REAL NOT NULL DEFAULT 0, LineTotal REAL NOT NULL, Note TEXT, FOREIGN KEY(QuotationId) REFERENCES Quotations(Id) ON DELETE CASCADE)",
                 "CREATE TABLE IF NOT EXISTS Contracts (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, ContractNo TEXT NOT NULL, QuoteNo TEXT, OrderCode TEXT, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, TaxCode TEXT, DealerCode TEXT NOT NULL, SalesConsultant TEXT, Model TEXT NOT NULL, SpecCode TEXT, ColorCode TEXT, ListPrice REAL NOT NULL, Discount REAL NOT NULL, TotalValue REAL NOT NULL, DepositRequired REAL NOT NULL, Status INTEGER NOT NULL, Note TEXT, ApprovedBy TEXT, CreatedAt TEXT NOT NULL, SignedAt TEXT)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_Contracts_OrgId_ContractNo ON Contracts(OrgId, ContractNo)",
-                "CREATE TABLE IF NOT EXISTS Invoices (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, InvoiceNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, TaxCode TEXT, Address TEXT, Model TEXT NOT NULL, Vin TEXT, VatRate REAL NOT NULL DEFAULT 10, Subtotal REAL NOT NULL, VatAmount REAL NOT NULL, TotalAmount REAL NOT NULL, TemplateCode TEXT NOT NULL DEFAULT '1', SeriesCode TEXT NOT NULL DEFAULT 'C26TAA', AmountInWords TEXT, XmlContent TEXT, IsSignedXml INTEGER NOT NULL DEFAULT 0, CqtCode TEXT, LookupUrl TEXT, CancelReason TEXT, Status INTEGER NOT NULL, IssuedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS Invoices (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, InvoiceNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, TaxCode TEXT, Address TEXT, Model TEXT NOT NULL, Vin TEXT, VatRate REAL NOT NULL DEFAULT 10, Subtotal REAL NOT NULL, VatAmount REAL NOT NULL, TotalAmount REAL NOT NULL, TemplateCode TEXT NOT NULL DEFAULT '1', SeriesCode TEXT NOT NULL DEFAULT 'C26TAA', AmountInWords TEXT, XmlContent TEXT, IsSignedXml INTEGER NOT NULL DEFAULT 0, CqtCode TEXT, LookupUrl TEXT, CancelReason TEXT, ActionType TEXT NOT NULL DEFAULT 'Original', RefInvoiceNo TEXT, AdjustmentNote TEXT, MinuteNo TEXT, AdjustAmount REAL NOT NULL DEFAULT 0, Status INTEGER NOT NULL, IssuedAt TEXT NOT NULL)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS IX_Invoices_OrgId_InvoiceNo ON Invoices(OrgId, InvoiceNo)",
+                "CREATE TABLE IF NOT EXISTS InvoiceItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, InvoiceId INTEGER NOT NULL, LineNo INTEGER NOT NULL DEFAULT 1, ItemName TEXT NOT NULL, Unit TEXT NOT NULL DEFAULT 'Chiếc', Quantity REAL NOT NULL DEFAULT 1, UnitPrice REAL NOT NULL DEFAULT 0, VatRate REAL NOT NULL DEFAULT 10, Subtotal REAL NOT NULL DEFAULT 0, VatAmount REAL NOT NULL DEFAULT 0, LineTotal REAL NOT NULL DEFAULT 0, FOREIGN KEY(InvoiceId) REFERENCES Invoices(Id) ON DELETE CASCADE)",
+                "CREATE TABLE IF NOT EXISTS BankLoans (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, LoanNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, Phone TEXT NOT NULL, BankCode TEXT NOT NULL, BankName TEXT NOT NULL, LoanAmount REAL NOT NULL, LtvPercent REAL NOT NULL, TenorMonths INTEGER NOT NULL, InterestRate REAL NOT NULL, Status TEXT NOT NULL, GuaranteeNo TEXT, RejectReason TEXT, Note TEXT, SubmittedAt TEXT NOT NULL, ApprovedAt TEXT, DisbursedAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_BankLoans_OrgId_LoanNo ON BankLoans(OrgId, LoanNo)",
+                "CREATE TABLE IF NOT EXISTS RefundVouchers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, VoucherNo TEXT NOT NULL, OrderId INTEGER NOT NULL, OrderCode TEXT NOT NULL, CustomerName TEXT NOT NULL, PaidTotal REAL NOT NULL, ForfeitFee REAL NOT NULL, RefundAmount REAL NOT NULL, Reason TEXT NOT NULL, Status TEXT NOT NULL, MethodCode TEXT NOT NULL, BankAccountNo TEXT, ApprovedBy TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT, PaidAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_RefundVouchers_OrgId_VoucherNo ON RefundVouchers(OrgId, VoucherNo)",
+                "CREATE TABLE IF NOT EXISTS SlaAlerts (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, AlertCode TEXT NOT NULL, RuleId TEXT NOT NULL, Severity TEXT NOT NULL, EntityType TEXT NOT NULL, EntityCode TEXT NOT NULL, Title TEXT NOT NULL, Message TEXT NOT NULL, AssignedTo TEXT, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL, ResolvedAt TEXT)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_SlaAlerts_OrgId_AlertCode ON SlaAlerts(OrgId, AlertCode)",
                 "CREATE TABLE IF NOT EXISTS AuditLogs (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, EntityType TEXT NOT NULL, EntityCode TEXT NOT NULL, Action TEXT NOT NULL, FromStatus TEXT, ToStatus TEXT, Actor TEXT NOT NULL, Detail TEXT, CreatedAt TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS MasterCustomers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, CustomerType TEXT NOT NULL, FullName TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT, IdentityNo TEXT, TaxCode TEXT, CompanyName TEXT, Province TEXT NOT NULL, Address TEXT, Tier TEXT NOT NULL, CreditLimit REAL NOT NULL, CurrentDebt REAL NOT NULL, MarketingConsent INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS MasterModels (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, ModelCode TEXT NOT NULL, ModelName TEXT NOT NULL, SpecCode TEXT NOT NULL, VariantName TEXT NOT NULL, Segment TEXT NOT NULL, FuelType TEXT NOT NULL, Transmission TEXT NOT NULL, ModelYear INTEGER NOT NULL, BaseListPrice REAL NOT NULL, FloorPrice REAL NOT NULL, CostPrice REAL NOT NULL, DefaultVatRate REAL NOT NULL, RegistrationFeeRate REAL NOT NULL, WarrantyMonths INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS MasterDealers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, DealerCode TEXT NOT NULL, DealerName TEXT NOT NULL, ChannelType TEXT NOT NULL, Region TEXT NOT NULL, Tier TEXT NOT NULL, TaxCode TEXT, Hotline TEXT, ManagerName TEXT, Address TEXT, CreditLimit REAL NOT NULL, CurrentReceivable REAL NOT NULL, MinDepositPercent REAL NOT NULL, IsCreditBlocked INTEGER NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS MasterSalesReps (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, StaffCode TEXT NOT NULL, FullName TEXT NOT NULL, Email TEXT NOT NULL, Phone TEXT NOT NULL, DealerCode TEXT NOT NULL, Title TEXT NOT NULL, CommissionTier TEXT NOT NULL, BaseCommissionRate REAL NOT NULL, AcceleratorBonusRate REAL NOT NULL, MonthlyUnitQuota INTEGER NOT NULL, MonthlyRevenueQuota REAL NOT NULL, MaxDiscountPercent REAL NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS MasterPriceRules (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, RuleCode TEXT NOT NULL, RuleName TEXT NOT NULL, PolicyCode TEXT NOT NULL, ModelCode TEXT NOT NULL, ChannelType TEXT NOT NULL, RetailListPrice REAL NOT NULL, WholesalePrice REAL NOT NULL, MaxRepDiscountPercent REAL NOT NULL, MaxManagerDiscountPercent REAL NOT NULL, MinDepositPercent REAL NOT NULL, EffectiveFrom TEXT NOT NULL, EffectiveTo TEXT NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS MasterVinUnits (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Vin TEXT NOT NULL, EngineNo TEXT, ModelCode TEXT NOT NULL, ModelName TEXT NOT NULL, ColorName TEXT NOT NULL, WarehouseName TEXT NOT NULL, ManufactureYear INTEGER NOT NULL, UnitStatus TEXT NOT NULL, PdiStatus TEXT NOT NULL, ReservedOrderCode TEXT, CostPrice REAL NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS MasterVinUnits (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Vin TEXT NOT NULL, EngineNo TEXT, ModelCode TEXT NOT NULL, ModelName TEXT NOT NULL, ColorName TEXT NOT NULL, WarehouseName TEXT NOT NULL, ManufactureYear INTEGER NOT NULL, UnitStatus TEXT NOT NULL, PdiStatus TEXT NOT NULL, ReservedOrderCode TEXT, CostPrice REAL NOT NULL, IsActive INTEGER NOT NULL, CreatedAt TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS MasterVehicleColors (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, ColorCode TEXT NOT NULL, ColorName TEXT NOT NULL, ColorCategory TEXT NOT NULL, HexCode TEXT NOT NULL, InteriorColorName TEXT NOT NULL, SurchargeAmount REAL NOT NULL DEFAULT 0, EstimatedLeadDays INTEGER NOT NULL DEFAULT 7, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterVehicleColors_OrgId_ColorCode ON MasterVehicleColors(OrgId, ColorCode)",
+                "CREATE TABLE IF NOT EXISTS MasterPromotions (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PromoCode TEXT NOT NULL, PromoName TEXT NOT NULL, PromoType TEXT NOT NULL, DiscountType TEXT NOT NULL, DiscountValue REAL NOT NULL, MaxCapAmount REAL NOT NULL, ApplicableChannels TEXT NOT NULL, IsStackable INTEGER NOT NULL DEFAULT 0, TotalBudget REAL NOT NULL, UsedBudget REAL NOT NULL DEFAULT 0, MaxRedemptions INTEGER NOT NULL DEFAULT 100, UsedRedemptions INTEGER NOT NULL DEFAULT 0, ValidFrom TEXT NOT NULL, ValidTo TEXT NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterPromotions_OrgId_PromoCode ON MasterPromotions(OrgId, PromoCode)",
+                "CREATE TABLE IF NOT EXISTS MasterWarehouses (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, WarehouseCode TEXT NOT NULL, WarehouseName TEXT NOT NULL, WarehouseType TEXT NOT NULL, DealerCode TEXT NOT NULL, Province TEXT NOT NULL, Address TEXT, CapacityUnits INTEGER NOT NULL DEFAULT 80, ManagerName TEXT, ManagerPhone TEXT, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterWarehouses_OrgId_WarehouseCode ON MasterWarehouses(OrgId, WarehouseCode)",
+                "CREATE TABLE IF NOT EXISTS MasterTransporters (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, TransporterCode TEXT NOT NULL, TransporterName TEXT NOT NULL, ServiceType TEXT NOT NULL, TaxCode TEXT, ContactPerson TEXT, Phone TEXT, DefaultPlateNos TEXT, BaseFeePerKm REAL NOT NULL DEFAULT 28000, SlaHoursIntraCity INTEGER NOT NULL DEFAULT 12, SlaHoursInterProvince INTEGER NOT NULL DEFAULT 48, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterTransporters_OrgId_TransporterCode ON MasterTransporters(OrgId, TransporterCode)",
+                "CREATE TABLE IF NOT EXISTS MasterBankPartners (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, BankCode TEXT NOT NULL, BankName TEXT NOT NULL, MaxLtvPercent REAL NOT NULL DEFAULT 80, MaxTenorMonths INTEGER NOT NULL DEFAULT 84, PreferentialRate REAL NOT NULL DEFAULT 7.9, SlaApprovalDays INTEGER NOT NULL DEFAULT 2, ContactRmName TEXT, ContactRmPhone TEXT, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterBankPartners_OrgId_BankCode ON MasterBankPartners(OrgId, BankCode)",
+                "CREATE TABLE IF NOT EXISTS MasterPaymentMethods (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, MethodCode TEXT NOT NULL, MethodName TEXT NOT NULL, MethodType TEXT NOT NULL, BankAccountNo TEXT, BankName TEXT, GatewayFeePercent REAL NOT NULL DEFAULT 0, AutoVerifyEnabled INTEGER NOT NULL DEFAULT 0, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterPaymentMethods_OrgId_MethodCode ON MasterPaymentMethods(OrgId, MethodCode)",
+                "CREATE TABLE IF NOT EXISTS MasterInvoiceSeries (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, TemplateCode TEXT NOT NULL, SeriesCode TEXT NOT NULL, StartNumber INTEGER NOT NULL DEFAULT 1, CurrentNumber INTEGER NOT NULL DEFAULT 100, EndNumber INTEGER NOT NULL DEFAULT 999999, DefaultTaxRate REAL NOT NULL DEFAULT 10, TvanProvider TEXT NOT NULL DEFAULT 'Hilo', IsDefault INTEGER NOT NULL DEFAULT 1, IsActive INTEGER NOT NULL DEFAULT 1, CreatedAt TEXT NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS IX_MasterInvoiceSeries_OrgId_SeriesCode ON MasterInvoiceSeries(OrgId, SeriesCode)"
             };
-            foreach (var sql in sqls)
+            await ExecuteDdlAsync(db, sqls, "SQLite");
+            await AddMissingSqliteColumnsAsync(db, new Dictionary<string, (string Col, string Def)[]>
             {
-                try { await db.Database.ExecuteSqlRawAsync(sql); }
-                catch (Exception ex) { Log.Debug("SQLite migration ({Sql}): {Msg}", sql, ex.Message); }
-            }
+                ["Orders"] = [
+                    ("HasBankGuarantee", "INTEGER NOT NULL DEFAULT 0"),
+                    ("AppliedPromoCode", "TEXT NULL"),
+                    ("PromoDiscount", "REAL NOT NULL DEFAULT 0"),
+                    ("PlatformFee", "REAL NOT NULL DEFAULT 0"),
+                    ("FreightCost", "REAL NOT NULL DEFAULT 0")
+                ],
+                ["Invoices"] = [
+                    ("ActionType", "TEXT NOT NULL DEFAULT 'Original'"),
+                    ("RefInvoiceNo", "TEXT NULL"),
+                    ("AdjustmentNote", "TEXT NULL"),
+                    ("MinuteNo", "TEXT NULL"),
+                    ("AdjustAmount", "REAL NOT NULL DEFAULT 0")
+                ]
+            });
         }
         else if (db.Database.IsNpgsql())
         {
             var pgSqls = new[]
             {
-                // Existing tables + safe ADD COLUMN IF NOT EXISTS for production Neon DB upgrades
+                // Existing tables + safe ADD COLUMN IF NOT EXISTS for production Neon DB upgrades via ADO.NET DbCommand
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"Channel\" text NOT NULL DEFAULT 'Showroom'",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"SalesConsultant\" text NULL",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ContractNo\" text NULL",
@@ -55,9 +151,16 @@ public static class Seeder
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ForfeitFee\" numeric NOT NULL DEFAULT 0",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"RefundAmount\" numeric NOT NULL DEFAULT 0",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CancelReason\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"HasBankGuarantee\" boolean NOT NULL DEFAULT false",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"AppliedPromoCode\" text NULL",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"PromoDiscount\" numeric NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"PlatformFee\" numeric NOT NULL DEFAULT 0",
+                "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"FreightCost\" numeric NOT NULL DEFAULT 0",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"SignedAt\" timestamp NULL",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"ClosedAt\" timestamp NULL",
                 "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CancelledAt\" timestamp NULL",
+
+                "CREATE TABLE IF NOT EXISTS public.\"OrderItems\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrderId\" bigint NOT NULL, \"SkuType\" text NOT NULL DEFAULT 'Vehicle', \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"Vin\" text NULL, \"Quantity\" integer NOT NULL DEFAULT 1, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"DiscountAmount\" numeric NOT NULL DEFAULT 0, \"VatRate\" numeric NOT NULL DEFAULT 10, \"LineTotal\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL)",
 
                 "ALTER TABLE public.\"Payments\" ADD COLUMN IF NOT EXISTS \"MethodCode\" text NOT NULL DEFAULT 'BankTransfer'",
                 "ALTER TABLE public.\"Payments\" ADD COLUMN IF NOT EXISTS \"VerificationStatus\" text NOT NULL DEFAULT 'Verified'",
@@ -84,7 +187,7 @@ public static class Seeder
                 "CREATE TABLE IF NOT EXISTS public.\"QuotationItems\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"QuotationId\" bigint NOT NULL, \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"Quantity\" integer NOT NULL DEFAULT 1, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"DiscountAmount\" numeric NOT NULL DEFAULT 0, \"PromoAmount\" numeric NOT NULL DEFAULT 0, \"LineTotal\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL)",
                 "CREATE TABLE IF NOT EXISTS public.\"Contracts\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ContractNo\" text NOT NULL DEFAULT '', \"QuoteNo\" text NULL, \"OrderCode\" text NULL, \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"SalesConsultant\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"SpecCode\" text NULL, \"ColorCode\" text NULL, \"ListPrice\" numeric NOT NULL DEFAULT 0, \"Discount\" numeric NOT NULL DEFAULT 0, \"TotalValue\" numeric NOT NULL DEFAULT 0, \"DepositRequired\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"Note\" text NULL, \"ApprovedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"SignedAt\" timestamp NULL)",
 
-                "CREATE TABLE IF NOT EXISTS public.\"Invoices\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"InvoiceNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"Address\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"Vin\" text NULL, \"VatRate\" numeric NOT NULL DEFAULT 10, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"TotalAmount\" numeric NOT NULL DEFAULT 0, \"TemplateCode\" text NOT NULL DEFAULT '1', \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA', \"AmountInWords\" text NULL, \"XmlContent\" text NULL, \"IsSignedXml\" boolean NOT NULL DEFAULT false, \"CqtCode\" text NULL, \"LookupUrl\" text NULL, \"CancelReason\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"IssuedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"Invoices\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"InvoiceNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"Address\" text NULL, \"Model\" text NOT NULL DEFAULT '', \"Vin\" text NULL, \"VatRate\" numeric NOT NULL DEFAULT 10, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"TotalAmount\" numeric NOT NULL DEFAULT 0, \"TemplateCode\" text NOT NULL DEFAULT '1', \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA', \"AmountInWords\" text NULL, \"XmlContent\" text NULL, \"IsSignedXml\" boolean NOT NULL DEFAULT false, \"CqtCode\" text NULL, \"LookupUrl\" text NULL, \"CancelReason\" text NULL, \"ActionType\" text NOT NULL DEFAULT 'Original', \"RefInvoiceNo\" text NULL, \"AdjustmentNote\" text NULL, \"MinuteNo\" text NULL, \"AdjustAmount\" numeric NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"IssuedAt\" timestamp NOT NULL DEFAULT now())",
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"VatRate\" numeric NOT NULL DEFAULT 10",
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"TemplateCode\" text NOT NULL DEFAULT '1'",
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA'",
@@ -94,20 +197,32 @@ public static class Seeder
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"CqtCode\" text NULL",
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"LookupUrl\" text NULL",
                 "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"CancelReason\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"ActionType\" text NOT NULL DEFAULT 'Original'",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"RefInvoiceNo\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"AdjustmentNote\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"MinuteNo\" text NULL",
+                "ALTER TABLE public.\"Invoices\" ADD COLUMN IF NOT EXISTS \"AdjustAmount\" numeric NOT NULL DEFAULT 0",
 
+                "CREATE TABLE IF NOT EXISTS public.\"InvoiceItems\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"InvoiceId\" bigint NOT NULL, \"LineNo\" integer NOT NULL DEFAULT 1, \"ItemName\" text NOT NULL DEFAULT '', \"Unit\" text NOT NULL DEFAULT 'Chiếc', \"Quantity\" numeric NOT NULL DEFAULT 1, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"VatRate\" numeric NOT NULL DEFAULT 10, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatAmount\" numeric NOT NULL DEFAULT 0, \"LineTotal\" numeric NOT NULL DEFAULT 0)",
+                "CREATE TABLE IF NOT EXISTS public.\"BankLoans\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"LoanNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"BankCode\" text NOT NULL DEFAULT 'TCB', \"BankName\" text NOT NULL DEFAULT '', \"LoanAmount\" numeric NOT NULL DEFAULT 0, \"LtvPercent\" numeric NOT NULL DEFAULT 75, \"TenorMonths\" integer NOT NULL DEFAULT 60, \"InterestRate\" numeric NOT NULL DEFAULT 7.9, \"Status\" text NOT NULL DEFAULT 'Submitted', \"GuaranteeNo\" text NULL, \"RejectReason\" text NULL, \"Note\" text NULL, \"SubmittedAt\" timestamp NOT NULL DEFAULT now(), \"ApprovedAt\" timestamp NULL, \"DisbursedAt\" timestamp NULL)",
+                "CREATE TABLE IF NOT EXISTS public.\"RefundVouchers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"VoucherNo\" text NOT NULL DEFAULT '', \"OrderId\" bigint NOT NULL, \"OrderCode\" text NOT NULL DEFAULT '', \"CustomerName\" text NOT NULL DEFAULT '', \"PaidTotal\" numeric NOT NULL DEFAULT 0, \"ForfeitFee\" numeric NOT NULL DEFAULT 0, \"RefundAmount\" numeric NOT NULL DEFAULT 0, \"Reason\" text NOT NULL DEFAULT '', \"Status\" text NOT NULL DEFAULT 'Pending', \"MethodCode\" text NOT NULL DEFAULT 'BankTransfer', \"BankAccountNo\" text NULL, \"ApprovedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ApprovedAt\" timestamp NULL, \"PaidAt\" timestamp NULL)",
+                "CREATE TABLE IF NOT EXISTS public.\"SlaAlerts\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"AlertCode\" text NOT NULL DEFAULT '', \"RuleId\" text NOT NULL DEFAULT 'AUTO-01', \"Severity\" text NOT NULL DEFAULT 'High', \"EntityType\" text NOT NULL DEFAULT '', \"EntityCode\" text NOT NULL DEFAULT '', \"Title\" text NOT NULL DEFAULT '', \"Message\" text NOT NULL DEFAULT '', \"AssignedTo\" text NULL, \"Status\" text NOT NULL DEFAULT 'Open', \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ResolvedAt\" timestamp NULL)",
                 "CREATE TABLE IF NOT EXISTS public.\"AuditLogs\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"EntityType\" text NOT NULL DEFAULT '', \"EntityCode\" text NOT NULL DEFAULT '', \"Action\" text NOT NULL DEFAULT '', \"FromStatus\" text NULL, \"ToStatus\" text NULL, \"Actor\" text NOT NULL DEFAULT 'system', \"Detail\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
                 "CREATE TABLE IF NOT EXISTS public.\"MasterCustomers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL DEFAULT '', \"CustomerType\" text NOT NULL DEFAULT 'Individual', \"FullName\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"Email\" text NULL, \"IdentityNo\" text NULL, \"TaxCode\" text NULL, \"CompanyName\" text NULL, \"Province\" text NOT NULL DEFAULT 'Hà Nội', \"Address\" text NULL, \"Tier\" text NOT NULL DEFAULT 'Standard', \"CreditLimit\" numeric NOT NULL DEFAULT 0, \"CurrentDebt\" numeric NOT NULL DEFAULT 0, \"MarketingConsent\" boolean NOT NULL DEFAULT true, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
                 "CREATE TABLE IF NOT EXISTS public.\"MasterModels\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ModelCode\" text NOT NULL DEFAULT '', \"ModelName\" text NOT NULL DEFAULT '', \"SpecCode\" text NOT NULL DEFAULT '', \"VariantName\" text NOT NULL DEFAULT '', \"Segment\" text NOT NULL DEFAULT 'SUV', \"FuelType\" text NOT NULL DEFAULT 'Gasoline', \"Transmission\" text NOT NULL DEFAULT 'AT', \"ModelYear\" integer NOT NULL DEFAULT 2026, \"BaseListPrice\" numeric NOT NULL DEFAULT 0, \"FloorPrice\" numeric NOT NULL DEFAULT 0, \"CostPrice\" numeric NOT NULL DEFAULT 0, \"DefaultVatRate\" numeric NOT NULL DEFAULT 10, \"RegistrationFeeRate\" numeric NOT NULL DEFAULT 10, \"WarrantyMonths\" integer NOT NULL DEFAULT 60, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
                 "CREATE TABLE IF NOT EXISTS public.\"MasterDealers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"DealerCode\" text NOT NULL DEFAULT '', \"DealerName\" text NOT NULL DEFAULT '', \"ChannelType\" text NOT NULL DEFAULT 'Showroom', \"Region\" text NOT NULL DEFAULT 'North', \"Tier\" text NOT NULL DEFAULT '3S', \"TaxCode\" text NULL, \"Hotline\" text NULL, \"ManagerName\" text NULL, \"Address\" text NULL, \"CreditLimit\" numeric NOT NULL DEFAULT 0, \"CurrentReceivable\" numeric NOT NULL DEFAULT 0, \"MinDepositPercent\" numeric NOT NULL DEFAULT 10, \"IsCreditBlocked\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
                 "CREATE TABLE IF NOT EXISTS public.\"MasterSalesReps\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"StaffCode\" text NOT NULL DEFAULT '', \"FullName\" text NOT NULL DEFAULT '', \"Email\" text NOT NULL DEFAULT '', \"Phone\" text NOT NULL DEFAULT '', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Title\" text NOT NULL DEFAULT 'TVBH', \"CommissionTier\" text NOT NULL DEFAULT 'Tier1_Standard', \"BaseCommissionRate\" numeric NOT NULL DEFAULT 1.2, \"AcceleratorBonusRate\" numeric NOT NULL DEFAULT 0.5, \"MonthlyUnitQuota\" integer NOT NULL DEFAULT 6, \"MonthlyRevenueQuota\" numeric NOT NULL DEFAULT 5000000000, \"MaxDiscountPercent\" numeric NOT NULL DEFAULT 5, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
                 "CREATE TABLE IF NOT EXISTS public.\"MasterPriceRules\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"RuleCode\" text NOT NULL DEFAULT '', \"RuleName\" text NOT NULL DEFAULT '', \"PolicyCode\" text NOT NULL DEFAULT 'STANDARD', \"ModelCode\" text NOT NULL DEFAULT '', \"ChannelType\" text NOT NULL DEFAULT 'Showroom', \"RetailListPrice\" numeric NOT NULL DEFAULT 0, \"WholesalePrice\" numeric NOT NULL DEFAULT 0, \"MaxRepDiscountPercent\" numeric NOT NULL DEFAULT 5, \"MaxManagerDiscountPercent\" numeric NOT NULL DEFAULT 10, \"MinDepositPercent\" numeric NOT NULL DEFAULT 10, \"EffectiveFrom\" timestamp NOT NULL DEFAULT now(), \"EffectiveTo\" timestamp NOT NULL DEFAULT now(), \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-                "CREATE TABLE IF NOT EXISTS public.\"MasterVinUnits\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Vin\" text NOT NULL DEFAULT '', \"EngineNo\" text NULL, \"ModelCode\" text NOT NULL DEFAULT '', \"ModelName\" text NOT NULL DEFAULT '', \"ColorName\" text NOT NULL DEFAULT 'Trắng', \"WarehouseName\" text NOT NULL DEFAULT 'Kho Trung tâm Hà Nội', \"ManufactureYear\" integer NOT NULL DEFAULT 2026, \"UnitStatus\" text NOT NULL DEFAULT 'Available', \"PdiStatus\" text NOT NULL DEFAULT 'Passed', \"ReservedOrderCode\" text NULL, \"CostPrice\" numeric NOT NULL DEFAULT 0, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())"
+                "CREATE TABLE IF NOT EXISTS public.\"MasterVinUnits\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Vin\" text NOT NULL DEFAULT '', \"EngineNo\" text NULL, \"ModelCode\" text NOT NULL DEFAULT '', \"ModelName\" text NOT NULL DEFAULT '', \"ColorName\" text NOT NULL DEFAULT 'Trắng', \"WarehouseName\" text NOT NULL DEFAULT 'Kho Trung tâm Hà Nội', \"ManufactureYear\" integer NOT NULL DEFAULT 2026, \"UnitStatus\" text NOT NULL DEFAULT 'Available', \"PdiStatus\" text NOT NULL DEFAULT 'Passed', \"ReservedOrderCode\" text NULL, \"CostPrice\" numeric NOT NULL DEFAULT 0, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterVehicleColors\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ColorCode\" text NOT NULL DEFAULT '', \"ColorName\" text NOT NULL DEFAULT '', \"ColorCategory\" text NOT NULL DEFAULT 'Standard', \"HexCode\" text NOT NULL DEFAULT '#FFFFFF', \"InteriorColorName\" text NOT NULL DEFAULT 'Đen', \"SurchargeAmount\" numeric NOT NULL DEFAULT 0, \"EstimatedLeadDays\" integer NOT NULL DEFAULT 7, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterPromotions\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PromoCode\" text NOT NULL DEFAULT '', \"PromoName\" text NOT NULL DEFAULT '', \"PromoType\" text NOT NULL DEFAULT 'CashDiscount', \"DiscountType\" text NOT NULL DEFAULT 'FixedAmount', \"DiscountValue\" numeric NOT NULL DEFAULT 0, \"MaxCapAmount\" numeric NOT NULL DEFAULT 0, \"ApplicableChannels\" text NOT NULL DEFAULT 'Showroom', \"IsStackable\" boolean NOT NULL DEFAULT false, \"TotalBudget\" numeric NOT NULL DEFAULT 0, \"UsedBudget\" numeric NOT NULL DEFAULT 0, \"MaxRedemptions\" integer NOT NULL DEFAULT 100, \"UsedRedemptions\" integer NOT NULL DEFAULT 0, \"ValidFrom\" timestamp NOT NULL DEFAULT now(), \"ValidTo\" timestamp NOT NULL DEFAULT now(), \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterWarehouses\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"WarehouseCode\" text NOT NULL DEFAULT '', \"WarehouseName\" text NOT NULL DEFAULT '', \"WarehouseType\" text NOT NULL DEFAULT 'ShowroomLot', \"DealerCode\" text NOT NULL DEFAULT 'VN001', \"Province\" text NOT NULL DEFAULT 'Hà Nội', \"Address\" text NULL, \"CapacityUnits\" integer NOT NULL DEFAULT 80, \"ManagerName\" text NULL, \"ManagerPhone\" text NULL, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterTransporters\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"TransporterCode\" text NOT NULL DEFAULT '', \"TransporterName\" text NOT NULL DEFAULT '', \"ServiceType\" text NOT NULL DEFAULT 'CarCarrier', \"TaxCode\" text NULL, \"ContactPerson\" text NULL, \"Phone\" text NULL, \"DefaultPlateNos\" text NULL, \"BaseFeePerKm\" numeric NOT NULL DEFAULT 28000, \"SlaHoursIntraCity\" integer NOT NULL DEFAULT 12, \"SlaHoursInterProvince\" integer NOT NULL DEFAULT 48, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterBankPartners\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"BankCode\" text NOT NULL DEFAULT '', \"BankName\" text NOT NULL DEFAULT '', \"MaxLtvPercent\" numeric NOT NULL DEFAULT 80, \"MaxTenorMonths\" integer NOT NULL DEFAULT 84, \"PreferentialRate\" numeric NOT NULL DEFAULT 7.9, \"SlaApprovalDays\" integer NOT NULL DEFAULT 2, \"ContactRmName\" text NULL, \"ContactRmPhone\" text NULL, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterPaymentMethods\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"MethodCode\" text NOT NULL DEFAULT '', \"MethodName\" text NOT NULL DEFAULT '', \"MethodType\" text NOT NULL DEFAULT 'BankTransfer', \"BankAccountNo\" text NULL, \"BankName\" text NULL, \"GatewayFeePercent\" numeric NOT NULL DEFAULT 0, \"AutoVerifyEnabled\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+                "CREATE TABLE IF NOT EXISTS public.\"MasterInvoiceSeries\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"TemplateCode\" text NOT NULL DEFAULT '1', \"SeriesCode\" text NOT NULL DEFAULT 'C26TAA', \"StartNumber\" integer NOT NULL DEFAULT 1, \"CurrentNumber\" integer NOT NULL DEFAULT 100, \"EndNumber\" integer NOT NULL DEFAULT 999999, \"DefaultTaxRate\" numeric NOT NULL DEFAULT 10, \"TvanProvider\" text NOT NULL DEFAULT 'Hilo', \"IsDefault\" boolean NOT NULL DEFAULT true, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())"
             };
-            foreach (var sql in pgSqls)
-            {
-                try { await db.Database.ExecuteSqlRawAsync(sql); }
-                catch (Exception ex) { Log.Warning("Postgres migration ({Sql}): {Msg}", sql, ex.Message); }
-            }
+            await ExecuteDdlAsync(db, pgSqls, "Postgres");
         }
 
         var orgId = TenantContext.DefaultOrgId;
@@ -248,6 +363,101 @@ public static class Seeder
             if (!await db.MasterVinUnits.AnyAsync(x => x.OrgId == orgId && x.Vin == v.Vin))
                 db.MasterVinUnits.Add(v);
         }
+
+        // 7. MasterVehicleColors (8 Exterior & Interior Colors)
+        var colors = new[]
+        {
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "WHT-PRL", ColorName = "Trắng Ngọc Trai", ColorCategory = "Metallic", HexCode = "#F8FAFC", InteriorColorName = "Nâu Da Bò", SurchargeAmount = 5_000_000m, EstimatedLeadDays = 5 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "BLK-PHN", ColorName = "Đen Phantom", ColorCategory = "Standard", HexCode = "#0F172A", InteriorColorName = "Đen", SurchargeAmount = 0m, EstimatedLeadDays = 3 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "SLV-MET", ColorName = "Bạc Ánh Kim", ColorCategory = "Metallic", HexCode = "#CBD5E1", InteriorColorName = "Đen", SurchargeAmount = 0m, EstimatedLeadDays = 5 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "RED-DGN", ColorName = "Đỏ Đô Dragon", ColorCategory = "Metallic", HexCode = "#B91C1C", InteriorColorName = "Đen Thể thao", SurchargeAmount = 5_000_000m, EstimatedLeadDays = 7 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "GRY-TIT", ColorName = "Xám Titan Mờ", ColorCategory = "Special", HexCode = "#475569", InteriorColorName = "Xám Sáng", SurchargeAmount = 12_000_000m, EstimatedLeadDays = 14 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "GRN-FRT", ColorName = "Xanh Rừng Sâu", ColorCategory = "Special", HexCode = "#14532D", InteriorColorName = "Kem Nappa", SurchargeAmount = 10_000_000m, EstimatedLeadDays = 12 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "BLU-OCN", ColorName = "Xanh Đại Dương", ColorCategory = "Metallic", HexCode = "#1D4ED8", InteriorColorName = "Đen", SurchargeAmount = 0m, EstimatedLeadDays = 7 },
+            new MasterVehicleColor { OrgId = orgId, ColorCode = "TWO-WHT", ColorName = "Trắng Nóc Đen (Two-Tone)", ColorCategory = "TwoTone", HexCode = "#E2E8F0", InteriorColorName = "Đen Đỏ N-Line", SurchargeAmount = 15_000_000m, EstimatedLeadDays = 15 }
+        };
+        foreach (var c in colors)
+            if (!await db.MasterVehicleColors.AnyAsync(x => x.OrgId == orgId && x.ColorCode == c.ColorCode))
+                db.MasterVehicleColors.Add(c);
+
+        // 8. MasterPromotions (6 Campaigns with Budget & Cap Controls)
+        var promos = new[]
+        {
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-TET-26", PromoName = "Ưu đãi 50% Lệ phí trước bạ Q1-Q2/2026", PromoType = "RegistrationSupport", DiscountType = "FixedAmount", DiscountValue = 25_000_000m, MaxCapAmount = 40_000_000m, ApplicableChannels = "Showroom,Website", IsStackable = false, TotalBudget = 2_000_000_000m, UsedBudget = 325_000_000m, MaxRedemptions = 80, UsedRedemptions = 13, ValidFrom = now.AddDays(-45), ValidTo = now.AddDays(90) },
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-EV-CHARGER", PromoName = "Tặng Trụ sạc tại nhà 7.4kW + 1 năm sạc miễn phí", PromoType = "EvCharging", DiscountType = "FixedAmount", DiscountValue = 20_000_000m, MaxCapAmount = 25_000_000m, ApplicableChannels = "Showroom,Website,B2B_Fleet", IsStackable = true, TotalBudget = 1_200_000_000m, UsedBudget = 180_000_000m, MaxRedemptions = 60, UsedRedemptions = 9, ValidFrom = now.AddDays(-30), ValidTo = now.AddDays(180) },
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-OMNI-TIKTOK", PromoName = "Voucher Đặt cọc Online TikTok & Shopee Live", PromoType = "MarketplaceVoucher", DiscountType = "FixedAmount", DiscountValue = 10_000_000m, MaxCapAmount = 15_000_000m, ApplicableChannels = "TikTok,Shopee,Website", IsStackable = true, TotalBudget = 600_000_000m, UsedBudget = 110_000_000m, MaxRedemptions = 60, UsedRedemptions = 11, ValidFrom = now.AddDays(-20), ValidTo = now.AddDays(60) },
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-FLEET-3P", PromoName = "Chiết khấu Doanh nghiệp B2B mua từ 3 xe", PromoType = "CashDiscount", DiscountType = "Percentage", DiscountValue = 3.0m, MaxCapAmount = 50_000_000m, ApplicableChannels = "B2B_Fleet", IsStackable = false, TotalBudget = 3_000_000_000m, UsedBudget = 450_000_000m, MaxRedemptions = 50, UsedRedemptions = 12, ValidFrom = now.AddDays(-60), ValidTo = now.AddDays(180) },
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-BHVC-1Y", PromoName = "Tặng Gói Bảo hiểm Vật chất thân vỏ 1 năm", PromoType = "InsuranceGift", DiscountType = "FixedAmount", DiscountValue = 12_000_000m, MaxCapAmount = 18_000_000m, ApplicableChannels = "Showroom,Website", IsStackable = true, TotalBudget = 900_000_000m, UsedBudget = 144_000_000m, MaxRedemptions = 75, UsedRedemptions = 12, ValidFrom = now.AddDays(-30), ValidTo = now.AddDays(120) },
+            new MasterPromotion { OrgId = orgId, PromoCode = "KM-ACC-3M", PromoName = "Tặng Gói Phụ kiện Phim 3M + Thảm 6D + Camera", PromoType = "AccessoryGift", DiscountType = "FixedAmount", DiscountValue = 8_500_000m, MaxCapAmount = 10_000_000m, ApplicableChannels = "Showroom,Website,TikTok", IsStackable = true, TotalBudget = 500_000_000m, UsedBudget = 85_000_000m, MaxRedemptions = 60, UsedRedemptions = 10, ValidFrom = now.AddDays(-30), ValidTo = now.AddDays(150) }
+        };
+        foreach (var pr in promos)
+            if (!await db.MasterPromotions.AnyAsync(x => x.OrgId == orgId && x.PromoCode == pr.PromoCode))
+                db.MasterPromotions.Add(pr);
+
+        // 9. MasterWarehouses (5 Warehouses)
+        var warehouses = new[]
+        {
+            new MasterWarehouse { OrgId = orgId, WarehouseCode = "WH-GIANKHAU", WarehouseName = "Kho Nhà máy KCN Gián Khẩu", WarehouseType = "CentralFactory", DealerCode = "VN001", Province = "Ninh Bình", Address = "KCN Gián Khẩu, Gia Viễn, Ninh Bình", CapacityUnits = 1500, ManagerName = "Nguyễn Văn Tùng", ManagerPhone = "0903221100" },
+            new MasterWarehouse { OrgId = orgId, WarehouseCode = "WH-HN-TT", WarehouseName = "Kho Trung tâm Hà Nội (Đông Đô)", WarehouseType = "RegionalHub", DealerCode = "VN001", Province = "Hà Nội", Address = "Km12 QL32, Bắc Từ Liêm, Hà Nội", CapacityUnits = 240, ManagerName = "Lê Hoàng Anh", ManagerPhone = "0912334411" },
+            new MasterWarehouse { OrgId = orgId, WarehouseCode = "WH-HP-PORT", WarehouseName = "Kho Cảng Hải Phòng (Lê Chân)", WarehouseType = "PortYard", DealerCode = "VN004", Province = "Hải Phòng", Address = "742 Nguyễn Văn Linh, Hải Phòng", CapacityUnits = 450, ManagerName = "Phạm Đức Anh", ManagerPhone = "0904556677" },
+            new MasterWarehouse { OrgId = orgId, WarehouseCode = "WH-HCM-TD", WarehouseName = "Kho Hub Miền Nam (Thủ Đức)", WarehouseType = "RegionalHub", DealerCode = "OMNI-HCM", Province = "TP.HCM", Address = "Khu Công nghệ cao, TP Thủ Đức", CapacityUnits = 380, ManagerName = "Trần Bảo Châu", ManagerPhone = "0908112233" },
+            new MasterWarehouse { OrgId = orgId, WarehouseCode = "WH-SR-CG", WarehouseName = "Bãi xe Showroom Cầu Giấy", WarehouseType = "ShowroomLot", DealerCode = "VN002", Province = "Hà Nội", Address = "99 Phạm Văn Đồng, Hà Nội", CapacityUnits = 45, ManagerName = "Nguyễn Đức Mạnh", ManagerPhone = "0901112203" }
+        };
+        foreach (var w in warehouses)
+            if (!await db.MasterWarehouses.AnyAsync(x => x.OrgId == orgId && x.WarehouseCode == w.WarehouseCode))
+                db.MasterWarehouses.Add(w);
+
+        // 10. MasterTransporters (5 Logistics / 3PL Partners)
+        var transporters = new[]
+        {
+            new MasterTransporter { OrgId = orgId, TransporterCode = "TR-NAMTRUNG", TransporterName = "Đội xe Lồng Vận tải Nam Trung", ServiceType = "CarCarrier", TaxCode = "0105566778", ContactPerson = "Trần Văn Bình", Phone = "0912888999", DefaultPlateNos = "29C-888.99, 29H-441.20", BaseFeePerKm = 32_000m, SlaHoursIntraCity = 8, SlaHoursInterProvince = 36 },
+            new MasterTransporter { OrgId = orgId, TransporterCode = "TR-VIETLOG", TransporterName = "Logistics Ô tô Miền Bắc (3PL)", ServiceType = "ThirdParty3PL", TaxCode = "0106677889", ContactPerson = "Hoàng Minh Đức", Phone = "0988776655", DefaultPlateNos = "29C-773.11, 29H-892.15", BaseFeePerKm = 29_000m, SlaHoursIntraCity = 12, SlaHoursInterProvince = 48 },
+            new MasterTransporter { OrgId = orgId, TransporterCode = "TR-NAMBO", TransporterName = "Vận tải Chuyên dùng Nam Bộ", ServiceType = "CarCarrier", TaxCode = "0304455667", ContactPerson = "Võ Thanh Sơn", Phone = "0909332211", DefaultPlateNos = "51D-441.01, 51C-882.12", BaseFeePerKm = 30_000m, SlaHoursIntraCity = 10, SlaHoursInterProvince = 42 },
+            new MasterTransporter { OrgId = orgId, TransporterCode = "TR-FLATBED", TransporterName = "Cứu hộ Sàn trượt Giao tận nhà VIP", ServiceType = "Flatbed", TaxCode = "0107788990", ContactPerson = "Đặng Quốc Bảo", Phone = "0977119988", DefaultPlateNos = "30L-331.88", BaseFeePerKm = 42_000m, SlaHoursIntraCity = 4, SlaHoursInterProvince = 24 },
+            new MasterTransporter { OrgId = orgId, TransporterCode = "TR-SELFPICK", TransporterName = "Khách hàng Tự nhận tại Showroom", ServiceType = "SelfPickup", ContactPerson = "Bộ phận Giao xe 3S", Phone = "1900-6688", DefaultPlateNos = "N/A", BaseFeePerKm = 0m, SlaHoursIntraCity = 2, SlaHoursInterProvince = 2 }
+        };
+        foreach (var t in transporters)
+            if (!await db.MasterTransporters.AnyAsync(x => x.OrgId == orgId && x.TransporterCode == t.TransporterCode))
+                db.MasterTransporters.Add(t);
+
+        // 11. MasterBankPartners (6 Bank Partners)
+        var banks = new[]
+        {
+            new MasterBankPartner { OrgId = orgId, BankCode = "TCB", BankName = "Techcombank Auto", MaxLtvPercent = 85m, MaxTenorMonths = 96, PreferentialRate = 7.9m, SlaApprovalDays = 1, ContactRmName = "Nguyễn Lan Anh", ContactRmPhone = "0904111222" },
+            new MasterBankPartner { OrgId = orgId, BankCode = "VCB", BankName = "Vietcombank", MaxLtvPercent = 80m, MaxTenorMonths = 84, PreferentialRate = 7.5m, SlaApprovalDays = 2, ContactRmName = "Trần Quang Minh", ContactRmPhone = "0904222333" },
+            new MasterBankPartner { OrgId = orgId, BankCode = "VPB", BankName = "VPBank Auto", MaxLtvPercent = 85m, MaxTenorMonths = 96, PreferentialRate = 8.4m, SlaApprovalDays = 1, ContactRmName = "Lê Hoài Nam", ContactRmPhone = "0904333444" },
+            new MasterBankPartner { OrgId = orgId, BankCode = "BIDV", BankName = "BIDV", MaxLtvPercent = 80m, MaxTenorMonths = 84, PreferentialRate = 7.6m, SlaApprovalDays = 2, ContactRmName = "Phạm Thu Trang", ContactRmPhone = "0904444555" },
+            new MasterBankPartner { OrgId = orgId, BankCode = "VIB", BankName = "VIB Auto", MaxLtvPercent = 80m, MaxTenorMonths = 96, PreferentialRate = 8.1m, SlaApprovalDays = 1, ContactRmName = "Vũ Hoàng Long", ContactRmPhone = "0904555666" },
+            new MasterBankPartner { OrgId = orgId, BankCode = "TPB", BankName = "TPBank Auto", MaxLtvPercent = 80m, MaxTenorMonths = 84, PreferentialRate = 8.0m, SlaApprovalDays = 1, ContactRmName = "Đỗ Hải Yến", ContactRmPhone = "0904666777" }
+        };
+        foreach (var b in banks)
+            if (!await db.MasterBankPartners.AnyAsync(x => x.OrgId == orgId && x.BankCode == b.BankCode))
+                db.MasterBankPartners.Add(b);
+
+        // 12. MasterPaymentMethods (6 Payment Methods)
+        var payMethods = new[]
+        {
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "BankTransfer", MethodName = "Chuyển khoản Ngân hàng (24/7)", MethodType = "BankTransfer", BankAccountNo = "19036888999001", BankName = "Techcombank CN Đông Đô", GatewayFeePercent = 0m, AutoVerifyEnabled = false },
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "VietQR", MethodName = "VietQR Napas 247 (Động theo Hợp đồng)", MethodType = "VietQR", BankAccountNo = "19036888999001", BankName = "Techcombank CN Đông Đô", GatewayFeePercent = 0m, AutoVerifyEnabled = true },
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "MiniPay", MethodName = "Cổng Thanh toán MiniPay (Webhook HMAC)", MethodType = "MiniPay", BankAccountNo = "1029988776", BankName = "Vietcombank SGD", GatewayFeePercent = 0.25m, AutoVerifyEnabled = true },
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "BankLoan", MethodName = "Ngân hàng Giải ngân Cho vay Trả góp", MethodType = "BankDisbursement", BankAccountNo = "19036888999002", BankName = "Techcombank Escrow", GatewayFeePercent = 0m, AutoVerifyEnabled = false },
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "Cash", MethodName = "Tiền mặt tại Quầy Thủ quỹ (< 20tr)", MethodType = "Cash", GatewayFeePercent = 0m, AutoVerifyEnabled = false },
+            new MasterPaymentMethod { OrgId = orgId, MethodCode = "Escrow_Sàn", MethodName = "Đối soát Ký quỹ Sàn TikTok / Shopee", MethodType = "MarketplaceEscrow", GatewayFeePercent = 1.5m, AutoVerifyEnabled = true }
+        };
+        foreach (var pm in payMethods)
+            if (!await db.MasterPaymentMethods.AnyAsync(x => x.OrgId == orgId && x.MethodCode == pm.MethodCode))
+                db.MasterPaymentMethods.Add(pm);
+
+        // 13. MasterInvoiceSeries (3 TT78 Invoice Series)
+        var invSeries = new[]
+        {
+            new MasterInvoiceSeries { OrgId = orgId, TemplateCode = "1", SeriesCode = "C26TAA", StartNumber = 1, CurrentNumber = 110, EndNumber = 999999, DefaultTaxRate = 10m, TvanProvider = "Hilo", IsDefault = true },
+            new MasterInvoiceSeries { OrgId = orgId, TemplateCode = "1", SeriesCode = "C26TAB", StartNumber = 1, CurrentNumber = 25, EndNumber = 999999, DefaultTaxRate = 8m, TvanProvider = "Hilo", IsDefault = false },
+            new MasterInvoiceSeries { OrgId = orgId, TemplateCode = "1", SeriesCode = "K26TQL", StartNumber = 1, CurrentNumber = 18, EndNumber = 500000, DefaultTaxRate = 10m, TvanProvider = "QinvoiceLite", IsDefault = false }
+        };
+        foreach (var s in invSeries)
+            if (!await db.MasterInvoiceSeries.AnyAsync(x => x.OrgId == orgId && x.SeriesCode == s.SeriesCode))
+                db.MasterInvoiceSeries.Add(s);
 
         await db.SaveChangesAsync();
     }
@@ -553,7 +763,122 @@ public static class Seeder
         }
         await db.SaveChangesAsync();
 
-        // 9. Seed AuditLogs if empty
+        // 9. Seed SalesOrderItems (Multi-line B2B Fleet & Omnichannel SKU breakdown)
+        if (!await db.OrderItems.AnyAsync())
+        {
+            foreach (var ord in allOrders.Values)
+            {
+                db.OrderItems.Add(new SalesOrderItem
+                {
+                    OrderId = ord.Id,
+                    SkuType = "Vehicle",
+                    Model = ord.Model,
+                    Vin = ord.Vin,
+                    Quantity = 1,
+                    UnitPrice = ord.ListPrice,
+                    DiscountAmount = ord.Discount,
+                    VatRate = ord.VatRate > 0 ? ord.VatRate : 10m,
+                    LineTotal = ord.NetPrice,
+                    Note = ord.Channel == "B2B_Fleet" ? "Lô xe doanh nghiệp B2B" : "Xe nguyên chiếc xuất xưởng"
+                });
+                if (ord.Channel is "Website" or "TikTok" or "B2B_Fleet")
+                {
+                    db.OrderItems.Add(new SalesOrderItem
+                    {
+                        OrderId = ord.Id,
+                        SkuType = "Accessory",
+                        Model = ord.Channel == "B2B_Fleet" ? "Gói Bảo dưỡng Định kỳ 3 năm B2B" : "Gói Phim 3M + Thảm sàn 6D",
+                        Quantity = 1,
+                        UnitPrice = 0m,
+                        DiscountAmount = 0m,
+                        VatRate = 8m,
+                        LineTotal = 0m,
+                        Note = "Quà tặng kèm hợp đồng"
+                    });
+                }
+            }
+            await db.SaveChangesAsync();
+        }
+
+        // 10. Seed BankLoanProfiles (5 Hồ sơ Vay Ngân hàng)
+        var bankSpecs = new (string LoanNo, string OrderCode, string BankCode, string BankName, decimal Amt, decimal Ltv, int Tenor, decimal Rate, string Status, string? GuarNo, int DaysAgo)[]
+        {
+            ("LN2603001", "SO2603200003", "TCB", "Techcombank Auto", 500_000_000m, 70m, 60, 7.9m, "Submitted", null, 2),
+            ("LN2603002", "SO2603200004", "VPB", "VPBank Auto", 650_000_000m, 71m, 72, 8.4m, "Appraised", null, 3),
+            ("LN2603003", "SO2603200005", "VCB", "Vietcombank", 504_000_000m, 91m, 60, 7.5m, "Disbursed", "BL-VCB-260305", 9),
+            ("LN2603004", "SO2603200006", "BIDV", "BIDV", 980_000_000m, 70m, 60, 7.6m, "GuaranteeIssued", "BL-BIDV-260320", 3),
+            ("LN2603005", "SO2603200011", "VIB", "VIB Auto", 1_049_000_000m, 100m, 84, 8.1m, "Disbursed", "BL-VIB-260311", 16)
+        };
+        foreach (var bl in bankSpecs)
+        {
+            if (!await db.BankLoans.AnyAsync(x => x.OrgId == orgId && x.LoanNo == bl.LoanNo)
+                && allOrders.TryGetValue(bl.OrderCode, out var ord))
+            {
+                db.BankLoans.Add(new BankLoanProfile
+                {
+                    OrgId = orgId, LoanNo = bl.LoanNo, OrderId = ord.Id, OrderCode = ord.Code,
+                    CustomerName = ord.CustomerName, Phone = ord.Phone, BankCode = bl.BankCode, BankName = bl.BankName,
+                    LoanAmount = bl.Amt, LtvPercent = bl.Ltv, TenorMonths = bl.Tenor, InterestRate = bl.Rate,
+                    Status = bl.Status, GuaranteeNo = bl.GuarNo, SubmittedAt = now.AddDays(-bl.DaysAgo),
+                    ApprovedAt = bl.Status is "GuaranteeIssued" or "Disbursed" ? now.AddDays(-bl.DaysAgo + 1) : null,
+                    DisbursedAt = bl.Status == "Disbursed" ? now.AddDays(-bl.DaysAgo + 2) : null,
+                    Note = bl.Status == "GuaranteeIssued" ? "Đã có Thư bảo lãnh cho phép xuất kho" : "Đang thẩm định hồ sơ tín dụng"
+                });
+                if (bl.Status is "GuaranteeIssued" or "Disbursed") ord.HasBankGuarantee = true;
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // 11. Seed RefundVouchers (3 Phiếu chi Hoàn cọc / Hủy đơn)
+        var refundSpecs = new (string VNo, string OrderCode, decimal Paid, decimal Forfeit, decimal Refund, string Reason, string Status, string? Approver)[]
+        {
+            ("PC2603001", "SO2603200016", 50_000_000m, 10_000_000m, 40_000_000m, "Khách đổi sang dòng xe 7 chỗ ngoài danh mục", "Paid", "director@minisales.local"),
+            ("PC2603002", "SO2603200012", 100_000_000m, 0m, 100_000_000m, "Đề xuất hoàn cọc do trễ lịch giao xe nhập khẩu", "Pending", null),
+            ("PC2603003", "SO2603200010", 30_000_000m, 5_000_000m, 25_000_000m, "Khách chuyển phương án vay ngân hàng khác", "Approved", "ketoan@minisales.local")
+        };
+        foreach (var rv in refundSpecs)
+        {
+            if (!await db.RefundVouchers.AnyAsync(x => x.OrgId == orgId && x.VoucherNo == rv.VNo)
+                && allOrders.TryGetValue(rv.OrderCode, out var ord))
+            {
+                db.RefundVouchers.Add(new RefundVoucher
+                {
+                    OrgId = orgId, VoucherNo = rv.VNo, OrderId = ord.Id, OrderCode = ord.Code,
+                    CustomerName = ord.CustomerName, PaidTotal = rv.Paid, ForfeitFee = rv.Forfeit,
+                    RefundAmount = rv.Refund, Reason = rv.Reason, Status = rv.Status,
+                    ApprovedBy = rv.Approver,
+                    ApprovedAt = rv.Status is "Approved" or "Paid" ? now.AddDays(-2) : null,
+                    PaidAt = rv.Status == "Paid" ? now.AddDays(-1) : null
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // 12. Seed SlaAlerts (5 Cảnh báo SLA tự động AUTO-01..AUTO-05)
+        var slaSpecs = new (string Code, string RuleId, string Sev, string Type, string Ref, string Title, string Msg, string Assigned, string Status)[]
+        {
+            ("SLA-2603-01", "AUTO-01", "Medium", "Quotation", "BG26030115", "Báo giá quá hạn hiệu lực 15 ngày", "Báo giá BG26030115 đã quá hạn ValidUntil — tự động chuyển Expired.", "Trần Bảo Ngọc", "Resolved"),
+            ("SLA-2603-02", "AUTO-02", "High", "VehicleUnit", "KMHE281BBSA334455", "VIN giữ chỗ quá 48h chờ giải ngân", "VIN KMHE281BBSA334455 (HĐ SO2603200003) sắp chạm ngưỡng tự nhả 72h.", "Phạm Văn Hải", "Open"),
+            ("SLA-2603-03", "AUTO-03", "High", "SalesLead", "LD26030116", "Lead TikTok quá 15 phút chưa liên hệ", "Lead Chu Văn Tuấn (TikTok) chưa cập nhật log liên hệ đầu tiên.", "Nguyễn Đức Mạnh", "Open"),
+            ("SLA-2603-04", "AUTO-04", "Medium", "DeliveryOrder", "DO2603250015", "Lệnh giao xe chờ duyệt xuất kho > 24h", "Lệnh DO2603250015 (SO2603200010) đang chờ điều phối xe lồng tuyến 5B.", "Kho / Điều vận", "Acknowledged"),
+            ("SLA-2603-05", "AUTO-05", "High", "SalesOrder", "SO2603200006", "Hồ sơ vay NH chờ giải ngân phần đối ứng", "HĐ SO2603200006 đã có Bảo lãnh BIDV — theo dõi giải ngân 1.210.000.000 đ.", "Kế toán công nợ", "Open")
+        };
+        foreach (var al in slaSpecs)
+        {
+            if (!await db.SlaAlerts.AnyAsync(x => x.OrgId == orgId && x.AlertCode == al.Code))
+            {
+                db.SlaAlerts.Add(new SlaAlert
+                {
+                    OrgId = orgId, AlertCode = al.Code, RuleId = al.RuleId, Severity = al.Sev,
+                    EntityType = al.Type, EntityCode = al.Ref, Title = al.Title, Message = al.Msg,
+                    AssignedTo = al.Assigned, Status = al.Status,
+                    ResolvedAt = al.Status == "Resolved" ? now.AddDays(-1) : null
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+
+        // 13. Seed AuditLogs if empty
         if (!await db.AuditLogs.AnyAsync(a => a.OrgId == orgId))
         {
             db.AuditLogs.AddRange(

@@ -5,7 +5,20 @@ import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
 
-export type MasterResource = 'customers' | 'models' | 'dealers' | 'sales-reps' | 'price-rules' | 'vins';
+export type MasterResource =
+  | 'customers'
+  | 'models'
+  | 'colors'
+  | 'dealers'
+  | 'sales-reps'
+  | 'price-rules'
+  | 'promotions'
+  | 'vins'
+  | 'warehouses'
+  | 'transporters'
+  | 'banks'
+  | 'payment-methods'
+  | 'invoice-series';
 
 interface FieldSpec {
   name: string;
@@ -194,6 +207,175 @@ const CONFIGS: Record<MasterResource, MasterConfig> = {
       { name: 'pdiStatus', label: 'Kiểm định PDI', type: 'select', options: ['Passed', 'Pending', 'Failed'], defaultValue: 'Passed' },
       { name: 'costPrice', label: 'Giá vốn (đ)', type: 'number', defaultValue: 1110000000 },
       { name: 'isActive', label: 'Đang hoạt động', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  colors: {
+    title: 'Bảng màu Ngoại thất & Nội thất (MasterVehicleColors)',
+    subtitle: 'Quản lý mã màu tiêu chuẩn, ánh kim, màu đặc biệt, phụ thu & thời gian chờ',
+    columns: [
+      { key: 'colorCode', title: 'Mã Màu', render: (r) => <span className="mono">{r.colorCode}</span> },
+      { key: 'colorName', title: 'Tên màu sắc', render: (r) => <span className="row"><span style={{ width: 14, height: 14, borderRadius: 4, background: r.hexCode, border: '1px solid #cbd5e1', display: 'inline-block' }} /><strong>{r.colorName}</strong></span> },
+      { key: 'colorCategory', title: 'Phân loại', render: (r) => <span className="badge secondary">{r.colorCategory}</span> },
+      { key: 'interiorColorName', title: 'Nội thất', render: (r) => r.interiorColorName },
+      { key: 'surchargeAmount', title: 'Phụ thu màu', align: 'right', render: (r) => <span className="tnum">{fmtMoney(r.surchargeAmount)}</span> },
+      { key: 'estimatedLeadDays', title: 'Lead Time', align: 'right', render: (r) => `${r.estimatedLeadDays} ngày` },
+      { key: 'isActive', title: 'Trạng thái', render: (r) => <span className={`badge ${r.isActive ? 'success' : 'secondary'}`}>{r.isActive ? 'Đang bán' : 'Ngừng'}</span> },
+    ],
+    fields: [
+      { name: 'colorCode', label: 'Mã Màu', required: true, defaultValue: '' },
+      { name: 'colorName', label: 'Tên Màu ngoại thất', required: true, defaultValue: '' },
+      { name: 'colorCategory', label: 'Phân loại', type: 'select', options: ['Standard', 'Metallic', 'Special', 'TwoTone'], defaultValue: 'Metallic' },
+      { name: 'hexCode', label: 'Mã Hex (#FFFFFF)', defaultValue: '#FFFFFF' },
+      { name: 'interiorColorName', label: 'Màu nội thất', defaultValue: 'Đen' },
+      { name: 'surchargeAmount', label: 'Phụ thu (đ)', type: 'number', defaultValue: 0 },
+      { name: 'estimatedLeadDays', label: 'Thời gian chờ (ngày)', type: 'number', defaultValue: 7 },
+      { name: 'isActive', label: 'Đang áp dụng', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  promotions: {
+    title: 'Chương trình Khuyến mãi & Ngân sách (MasterPromotions)',
+    subtitle: 'Quản lý mã CTKM, định mức giảm/voucher, giới hạn ngân sách & lượt áp dụng',
+    columns: [
+      { key: 'promoCode', title: 'Mã CTKM', render: (r) => <span className="mono">{r.promoCode}</span> },
+      { key: 'promoName', title: 'Tên Chương trình', render: (r) => <><strong>{r.promoName}</strong><div className="muted">{r.applicableChannels}</div></> },
+      { key: 'promoType', title: 'Loại', render: (r) => <span className="badge info">{r.promoType}</span> },
+      { key: 'value', title: 'Mức ưu đãi', align: 'right', render: (r) => <strong className="tnum">{r.discountType === 'Percentage' ? `${r.discountValue}%` : fmtMoney(r.discountValue)}</strong> },
+      { key: 'budget', title: 'Ngân sách Đã dùng / Tổng', align: 'right', render: (r) => <>{fmtMoney(r.usedBudget)}<div className="muted">/ {fmtMoney(r.totalBudget)}</div></> },
+      { key: 'redemptions', title: 'Lượt dùng', align: 'right', render: (r) => `${r.usedRedemptions} / ${r.maxRedemptions}` },
+      { key: 'isActive', title: 'Trạng thái', render: (r) => <span className={`badge ${r.isActive ? 'success' : 'secondary'}`}>{r.isActive ? 'Hiệu lực' : 'Tạm dừng'}</span> },
+    ],
+    fields: [
+      { name: 'promoCode', label: 'Mã CTKM', required: true, defaultValue: '' },
+      { name: 'promoName', label: 'Tên CTKM', required: true, defaultValue: '' },
+      { name: 'promoType', label: 'Loại ưu đãi', type: 'select', options: ['CashDiscount', 'RegistrationSupport', 'AccessoryGift', 'InsuranceGift', 'EvCharging', 'MarketplaceVoucher'], defaultValue: 'CashDiscount' },
+      { name: 'discountType', label: 'Kiểu giảm', type: 'select', options: ['FixedAmount', 'Percentage'], defaultValue: 'FixedAmount' },
+      { name: 'discountValue', label: 'Giá trị giảm', type: 'number', required: true, defaultValue: 10000000 },
+      { name: 'maxCapAmount', label: 'Trần tối đa (đ)', type: 'number', defaultValue: 30000000 },
+      { name: 'applicableChannels', label: 'Kênh áp dụng', defaultValue: 'Showroom,Website' },
+      { name: 'totalBudget', label: 'Tổng ngân sách (đ)', type: 'number', defaultValue: 1000000000 },
+      { name: 'maxRedemptions', label: 'Số lượt tối đa', type: 'number', defaultValue: 100 },
+      { name: 'isStackable', label: 'Cộng dồn CTKM khác', type: 'checkbox', defaultValue: false },
+      { name: 'isActive', label: 'Đang kích hoạt', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  warehouses: {
+    title: 'Kho bãi & Điểm Tập kết Xe (MasterWarehouses)',
+    subtitle: 'Quản lý kho nhà máy, kho cảng, kho trung tâm vùng & bãi xe Showroom',
+    columns: [
+      { key: 'warehouseCode', title: 'Mã Kho', render: (r) => <span className="mono">{r.warehouseCode}</span> },
+      { key: 'warehouseName', title: 'Tên Kho bãi', render: (r) => <><strong>{r.warehouseName}</strong><div className="muted">{r.address || r.province}</div></> },
+      { key: 'warehouseType', title: 'Loại kho', render: (r) => <span className="badge primary">{r.warehouseType}</span> },
+      { key: 'dealerCode', title: 'Đại lý quản lý', render: (r) => <span className="mono">{r.dealerCode}</span> },
+      { key: 'capacityUnits', title: 'Sức chứa', align: 'right', render: (r) => <strong>{r.capacityUnits} xe</strong> },
+      { key: 'manager', title: 'Thủ kho', render: (r) => <>{r.managerName || '—'}<div className="muted">{r.managerPhone || '—'}</div></> },
+      { key: 'isActive', title: 'Trạng thái', render: (r) => <span className={`badge ${r.isActive ? 'success' : 'secondary'}`}>{r.isActive ? 'Hoạt động' : 'Đóng'}</span> },
+    ],
+    fields: [
+      { name: 'warehouseCode', label: 'Mã Kho', required: true, defaultValue: '' },
+      { name: 'warehouseName', label: 'Tên Kho bãi', required: true, defaultValue: '' },
+      { name: 'warehouseType', label: 'Loại kho', type: 'select', options: ['CentralFactory', 'PortYard', 'RegionalHub', 'ShowroomLot'], defaultValue: 'ShowroomLot' },
+      { name: 'dealerCode', label: 'Mã Đại lý', defaultValue: 'VN001' },
+      { name: 'province', label: 'Tỉnh / Thành', required: true, defaultValue: 'Hà Nội' },
+      { name: 'address', label: 'Địa chỉ kho', defaultValue: '' },
+      { name: 'capacityUnits', label: 'Sức chứa (xe)', type: 'number', defaultValue: 100 },
+      { name: 'managerName', label: 'Thủ kho', defaultValue: '' },
+      { name: 'managerPhone', label: 'SĐT Thủ kho', defaultValue: '' },
+      { name: 'isActive', label: 'Đang hoạt động', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  transporters: {
+    title: 'Đơn vị Vận tải & Logistics 3PL (MasterTransporters)',
+    subtitle: 'Quản lý đội xe lồng, xe sàn trượt VIP, đơn giá/km & cam kết SLA giao nhận',
+    columns: [
+      { key: 'transporterCode', title: 'Mã Vận tải', render: (r) => <span className="mono">{r.transporterCode}</span> },
+      { key: 'transporterName', title: 'Đơn vị Vận tải', render: (r) => <><strong>{r.transporterName}</strong><div className="muted">BS: {r.defaultPlateNos || '—'}</div></> },
+      { key: 'serviceType', title: 'Dịch vụ', render: (r) => <span className="badge info">{r.serviceType}</span> },
+      { key: 'contact', title: 'Điều vận / SĐT', render: (r) => <>{r.contactPerson || '—'}<div className="muted">{r.phone || '—'}</div></> },
+      { key: 'baseFeePerKm', title: 'Đơn giá/km', align: 'right', render: (r) => <span className="tnum">{fmtMoney(r.baseFeePerKm)}</span> },
+      { key: 'sla', title: 'SLA Nội / Liên tỉnh', align: 'right', render: (r) => `${r.slaHoursIntraCity}h / ${r.slaHoursInterProvince}h` },
+      { key: 'isActive', title: 'Trạng thái', render: (r) => <span className={`badge ${r.isActive ? 'success' : 'secondary'}`}>{r.isActive ? 'Hợp tác' : 'Ngừng'}</span> },
+    ],
+    fields: [
+      { name: 'transporterCode', label: 'Mã Vận tải', required: true, defaultValue: '' },
+      { name: 'transporterName', label: 'Tên đơn vị', required: true, defaultValue: '' },
+      { name: 'serviceType', label: 'Loại dịch vụ', type: 'select', options: ['CarCarrier', 'Flatbed', 'ThirdParty3PL', 'SelfPickup'], defaultValue: 'CarCarrier' },
+      { name: 'taxCode', label: 'Mã số thuế', defaultValue: '' },
+      { name: 'contactPerson', label: 'Người liên hệ', defaultValue: '' },
+      { name: 'phone', label: 'Số điện thoại', defaultValue: '' },
+      { name: 'defaultPlateNos', label: 'Biển số xe lồng', defaultValue: '' },
+      { name: 'baseFeePerKm', label: 'Đơn giá/km (đ)', type: 'number', defaultValue: 28000 },
+      { name: 'slaHoursIntraCity', label: 'SLA nội thành (giờ)', type: 'number', defaultValue: 12 },
+      { name: 'slaHoursInterProvince', label: 'SLA liên tỉnh (giờ)', type: 'number', defaultValue: 48 },
+      { name: 'isActive', label: 'Đang hợp tác', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  banks: {
+    title: 'Đối tác Ngân hàng & Gói Tài trợ Vay (MasterBankPartners)',
+    subtitle: 'Cấu hình tỷ lệ LTV tối đa, kỳ hạn vay, lãi suất ưu đãi & SLA phê duyệt',
+    columns: [
+      { key: 'bankCode', title: 'Mã NH', render: (r) => <span className="mono">{r.bankCode}</span> },
+      { key: 'bankName', title: 'Ngân hàng Đối tác', render: (r) => <strong>{r.bankName}</strong> },
+      { key: 'maxLtvPercent', title: 'Max LTV', align: 'right', render: (r) => `${r.maxLtvPercent}%` },
+      { key: 'maxTenorMonths', title: 'Kỳ hạn max', align: 'right', render: (r) => `${r.maxTenorMonths} tháng` },
+      { key: 'preferentialRate', title: 'Lãi suất ưu đãi', align: 'right', render: (r) => <strong>{r.preferentialRate}%/năm</strong> },
+      { key: 'slaApprovalDays', title: 'SLA Duyệt', align: 'right', render: (r) => `${r.slaApprovalDays} ngày` },
+      { key: 'rm', title: 'RM Phụ trách', render: (r) => <>{r.contactRmName || '—'}<div className="muted">{r.contactRmPhone || '—'}</div></> },
+    ],
+    fields: [
+      { name: 'bankCode', label: 'Mã Ngân hàng', required: true, defaultValue: '' },
+      { name: 'bankName', label: 'Tên Ngân hàng', required: true, defaultValue: '' },
+      { name: 'maxLtvPercent', label: 'Tỷ lệ vay tối đa (%)', type: 'number', defaultValue: 80 },
+      { name: 'maxTenorMonths', label: 'Kỳ hạn tối đa (tháng)', type: 'number', defaultValue: 84 },
+      { name: 'preferentialRate', label: 'Lãi suất ưu đãi (%/năm)', type: 'number', defaultValue: 7.9 },
+      { name: 'slaApprovalDays', label: 'SLA duyệt (ngày)', type: 'number', defaultValue: 2 },
+      { name: 'contactRmName', label: 'Chuyên viên RM', defaultValue: '' },
+      { name: 'contactRmPhone', label: 'SĐT RM', defaultValue: '' },
+      { name: 'isActive', label: 'Đang liên kết', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  'payment-methods': {
+    title: 'Phương thức Thanh toán & VietQR / MiniPay (MasterPaymentMethods)',
+    subtitle: 'Quản lý tài khoản thụ hưởng, phí cổng thanh toán & cơ chế đối soát tự động',
+    columns: [
+      { key: 'methodCode', title: 'Mã PTTT', render: (r) => <span className="mono">{r.methodCode}</span> },
+      { key: 'methodName', title: 'Tên Phương thức', render: (r) => <strong>{r.methodName}</strong> },
+      { key: 'methodType', title: 'Loại', render: (r) => <span className="badge primary">{r.methodType}</span> },
+      { key: 'bank', title: 'Tài khoản nhận', render: (r) => <><span className="mono">{r.bankAccountNo || '—'}</span><div className="muted">{r.bankName || '—'}</div></> },
+      { key: 'fee', title: 'Phí cổng', align: 'right', render: (r) => `${r.gatewayFeePercent}%` },
+      { key: 'auto', title: 'Auto Verify', render: (r) => <span className={`badge ${r.autoVerifyEnabled ? 'success' : 'secondary'}`}>{r.autoVerifyEnabled ? 'Tự động' : 'Thủ công'}</span> },
+    ],
+    fields: [
+      { name: 'methodCode', label: 'Mã PTTT', required: true, defaultValue: '' },
+      { name: 'methodName', label: 'Tên phương thức', required: true, defaultValue: '' },
+      { name: 'methodType', label: 'Loại', type: 'select', options: ['Cash', 'BankTransfer', 'VietQR', 'MiniPay', 'POS', 'BankDisbursement', 'MarketplaceEscrow'], defaultValue: 'BankTransfer' },
+      { name: 'bankAccountNo', label: 'Số tài khoản', defaultValue: '' },
+      { name: 'bankName', label: 'Ngân hàng', defaultValue: '' },
+      { name: 'gatewayFeePercent', label: 'Phí cổng (%)', type: 'number', defaultValue: 0 },
+      { name: 'autoVerifyEnabled', label: 'Tự động xác thực Webhook', type: 'checkbox', defaultValue: false },
+      { name: 'isActive', label: 'Đang kích hoạt', type: 'checkbox', defaultValue: true },
+    ],
+  },
+  'invoice-series': {
+    title: 'Dải Số Hóa đơn Điện tử TT78 (MasterInvoiceSeries)',
+    subtitle: 'Cấu hình mẫu số, ký hiệu hóa đơn, số hiện tại liên tục & cổng TVAN (Hilo / QinvoiceLite)',
+    columns: [
+      { key: 'seriesCode', title: 'Mẫu / Ký hiệu', render: (r) => <><span className="mono">{r.templateCode}/{r.seriesCode}</span></> },
+      { key: 'range', title: 'Dải số', render: (r) => <span className="mono">{r.startNumber} → {r.endNumber}</span> },
+      { key: 'currentNumber', title: 'Số hiện tại', align: 'right', render: (r) => <strong className="mono">{r.currentNumber}</strong> },
+      { key: 'defaultTaxRate', title: 'VAT mặc định', align: 'right', render: (r) => `${r.defaultTaxRate}%` },
+      { key: 'tvanProvider', title: 'Cổng TVAN', render: (r) => <span className="badge info">{r.tvanProvider}</span> },
+      { key: 'isDefault', title: 'Mặc định', render: (r) => <span className={`badge ${r.isDefault ? 'success' : 'secondary'}`}>{r.isDefault ? 'Mặc định' : 'Phụ'}</span> },
+    ],
+    fields: [
+      { name: 'templateCode', label: 'Mẫu số HĐ', required: true, defaultValue: '1' },
+      { name: 'seriesCode', label: 'Ký hiệu hóa đơn', required: true, defaultValue: 'C26TAA' },
+      { name: 'startNumber', label: 'Số bắt đầu', type: 'number', defaultValue: 1 },
+      { name: 'currentNumber', label: 'Số hiện tại', type: 'number', defaultValue: 100 },
+      { name: 'endNumber', label: 'Số kết thúc', type: 'number', defaultValue: 999999 },
+      { name: 'defaultTaxRate', label: 'VAT mặc định (%)', type: 'number', defaultValue: 10 },
+      { name: 'tvanProvider', label: 'Nhà cung cấp TVAN', type: 'select', options: ['Hilo', 'QinvoiceLite'], defaultValue: 'Hilo' },
+      { name: 'isDefault', label: 'Đặt làm mặc định', type: 'checkbox', defaultValue: true },
+      { name: 'isActive', label: 'Đang phát hành', type: 'checkbox', defaultValue: true },
     ],
   },
 };

@@ -33,6 +33,11 @@ public sealed record ArAgingBucketDto(string Bucket, int Count, decimal Amount);
 public sealed record ArAgingItemDto(string OrderCode, string CustomerName, string Phone, string DealerCode, string Model, decimal NetPrice, decimal Paid, decimal Outstanding, int AgingDays, string Bucket, string Status);
 public sealed record DiscountAuditItemDto(string QuoteNo, string CustomerName, string DealerCode, string? SalesConsultant, string Model, decimal ListPrice, decimal TotalDiscount, decimal DiscountPercent, string Status, string? ApprovedBy, string? RejectionReason, DateTime CreatedAt);
 
+public sealed record DealerAllocationBiDto(string DealerCode, string DealerName, int OrdersCount, int RequestedQty, int ApprovedQty, decimal FillRatePercent, decimal CreditLimit, decimal CurrentReceivable, decimal CreditUtilPercent, int CreditHoldCount);
+public sealed record ChannelLogisticsBiDto(string Channel, int OrdersCount, int DeliveredCount, int ReturnedCount, decimal Gmv, decimal PlatformFees, decimal NetChannelPnl, decimal ReturnRatePercent, decimal OtdRatePercent);
+public sealed record BankLoanBiDto(string BankCode, string BankName, int LoansCount, decimal TotalLoanAmount, int GuaranteeIssuedCount, int DisbursedCount, decimal DisbursementRatePercent);
+public sealed record TaxAuditBiDto(decimal Vat8Revenue, decimal Vat10Revenue, decimal TotalVatCollected, int UninvoicedDeliveredCount, int AdjustedOrReplacedCount, int CancelledCount, decimal ReconcileDiff, List<string> UninvoicedDeliveredCodes);
+
 public sealed record SalesBiReportDto(
     SalesBiSummaryDto Summary,
     BiFunnelDto Funnel,
@@ -41,7 +46,11 @@ public sealed record SalesBiReportDto(
     List<RepMarginDto> BySalesRep,
     List<ArAgingBucketDto> ArBuckets,
     List<ArAgingItemDto> ArItems,
-    List<DiscountAuditItemDto> DiscountAuditItems
+    List<DiscountAuditItemDto> DiscountAuditItems,
+    List<DealerAllocationBiDto> DealerAllocations,
+    List<ChannelLogisticsBiDto> ChannelLogistics,
+    List<BankLoanBiDto> BankLoanPipeline,
+    TaxAuditBiDto TaxAudit
 );
 
 public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IBiReportService
@@ -220,6 +229,70 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
                 q.ApprovedBy, q.RejectionReason, q.CreatedAt
             )).ToList();
 
-        return new SalesBiReportDto(summary, funnel, byDealer, byModel, byRep, arBuckets, arItems, discountAudit);
+        // #5 Dealer Allocation & Credit Health
+        var dealerOrders = await db.DealerOrders.AsNoTracking().Include(x => x.Items).Where(x => x.OrgId == Org).ToListAsync(ct);
+        var dealerAllocations = dealerOrders.GroupBy(x => x.DealerCode)
+            .Select(g =>
+            {
+                var dInfo = dealers.FirstOrDefault(x => x.DealerCode.Equals(g.Key, StringComparison.OrdinalIgnoreCase));
+                int req = g.Sum(x => x.Items.Sum(i => i.RequestedQuantity));
+                int app = g.Sum(x => x.Items.Sum(i => i.ApprovedQuantity));
+                decimal fill = req > 0 ? Math.Round(app * 100m / req, 1) : 0m;
+                decimal lim = dInfo?.CreditLimit ?? 0m;
+                decimal rec = dInfo?.CurrentReceivable ?? 0m;
+                decimal util = lim > 0 ? Math.Round(rec * 100m / lim, 1) : 0m;
+                return new DealerAllocationBiDto(
+                    g.Key, dInfo?.DealerName ?? g.First().DealerName, g.Count(), req, app, fill, lim, rec, util,
+                    g.Count(x => x.Status == DealerOrderStatus.CreditHold));
+            }).OrderByDescending(x => x.RequestedQty).ToList();
+
+        // #6 Omnichannel P&L & Logistics OTD SLA
+        var dos = await db.DeliveryOrders.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var channelLogistics = orders.Where(o => o.Status != SalesStatus.Draft)
+            .GroupBy(o => string.IsNullOrWhiteSpace(o.Channel) ? "Showroom" : o.Channel)
+            .Select(g =>
+            {
+                var gmv = g.Where(x => x.Status is not (SalesStatus.Cancelled or SalesStatus.Returned)).Sum(x => x.NetPrice);
+                var fees = g.Sum(x => x.PlatformFee + x.FreightCost);
+                var delivIds = g.Where(x => x.Status is SalesStatus.Delivered or SalesStatus.Closed).Select(x => x.Id).ToHashSet();
+                var chDos = dos.Where(d => delivIds.Contains(d.OrderId) && d.Status == DeliveryOrderStatus.Delivered).ToList();
+                int onTime = chDos.Count(d => !d.DeliveryExpectedDate.HasValue || (d.DeliveredAt ?? DateTime.Now) <= d.DeliveryExpectedDate.Value.AddDays(1));
+                decimal otd = chDos.Count > 0 ? Math.Round(onTime * 100m / chDos.Count, 1) : 100m;
+                int ret = g.Count(x => x.Status is SalesStatus.Returned or SalesStatus.Cancelled);
+                decimal retRate = g.Count() > 0 ? Math.Round(ret * 100m / g.Count(), 1) : 0m;
+                return new ChannelLogisticsBiDto(g.Key, g.Count(), delivIds.Count, ret, gmv, fees, gmv - fees, retRate, otd);
+            }).OrderByDescending(x => x.Gmv).ToList();
+
+        // #7 Bank Loan Pipeline
+        var bankLoans = await db.BankLoans.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var bankPipeline = bankLoans.GroupBy(x => x.BankCode)
+            .Select(g =>
+            {
+                int disb = g.Count(x => x.Status == "Disbursed");
+                return new BankLoanBiDto(
+                    g.Key, g.First().BankName, g.Count(), g.Sum(x => x.LoanAmount),
+                    g.Count(x => x.Status is "GuaranteeIssued" or "Disbursed"), disb,
+                    g.Count() > 0 ? Math.Round(disb * 100m / g.Count(), 1) : 0m);
+            }).OrderByDescending(x => x.TotalLoanAmount).ToList();
+
+        // #8 Tax & E-Invoice TT78 Audit
+        var invoices = await db.Invoices.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var validInvs = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToList();
+        var invoicedOrderIds = validInvs.Select(i => i.OrderId).ToHashSet();
+        var uninvoiced = deliveredOrders.Where(o => !invoicedOrderIds.Contains(o.Id)).Select(o => o.Code).ToList();
+        var invoicedOrdersSum = orders.Where(o => invoicedOrderIds.Contains(o.Id)).Sum(o => o.NetPrice);
+        var taxAudit = new TaxAuditBiDto(
+            validInvs.Where(i => i.VatRate == 8m).Sum(i => i.TotalAmount),
+            validInvs.Where(i => i.VatRate == 10m).Sum(i => i.TotalAmount),
+            validInvs.Sum(i => i.VatAmount),
+            uninvoiced.Count,
+            invoices.Count(i => i.Status is InvoiceStatus.Adjusted or InvoiceStatus.Replaced),
+            invoices.Count(i => i.Status is InvoiceStatus.Cancelled or InvoiceStatus.CancelledWithMinute),
+            Math.Abs(invoicedOrdersSum - validInvs.Sum(i => i.TotalAmount)),
+            uninvoiced
+        );
+
+        return new SalesBiReportDto(summary, funnel, byDealer, byModel, byRep, arBuckets, arItems, discountAudit,
+            dealerAllocations, channelLogistics, bankPipeline, taxAudit);
     }
 }

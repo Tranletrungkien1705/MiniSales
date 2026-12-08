@@ -4,9 +4,15 @@ using MiniSales.Models;
 
 namespace MiniSales.Services;
 
-public record CreateOrderDto(string CustomerName, string Phone, string? Vin, string Model, string? DealerCode, decimal ListPrice, decimal Discount, string? Channel = null, string? SalesConsultant = null, decimal VatRate = 10m);
+public record CreateOrderItemDto(string SkuType, string Model, string? SpecCode, string? ColorCode, string? Vin, int Quantity = 1, decimal UnitPrice = 0m, decimal DiscountAmount = 0m, decimal VatRate = 10m, string? Note = null);
+public record CreateOrderDto(string CustomerName, string Phone, string? Vin, string Model, string? DealerCode, decimal ListPrice, decimal Discount, string? Channel = null, string? SalesConsultant = null, decimal VatRate = 10m, string? PromoCode = null, List<CreateOrderItemDto>? Items = null);
 public record PayDto(decimal Amount, string? RefNo, string? MethodCode = null, string? Notes = null);
 public record CancelOrderDto(string? Reason, decimal ForfeitFee = 0m);
+public record ReturnOrderDto(string Reason, decimal RestockingFee = 0m);
+public record CreateBankLoanDto(string OrderCode, string BankCode, decimal LoanAmount, int TenorMonths = 60, decimal InterestRate = 7.9m, string? Note = null);
+public record BankLoanTransitionDto(string Status, string? GuaranteeNo = null, string? RejectReason = null, string? Note = null);
+public record RefundActionDto(string Action, string? MethodCode = null, string? BankAccountNo = null);
+public record InvoiceNd70Dto(string ActionType, string Reason, decimal AdjustAmount = 0m, string? MinuteNo = null, string? NewCustomerName = null, string? NewTaxCode = null, string? NewAddress = null);
 public record AssignVinDto(string Vin);
 public record CreateLeadDto(string CustomerName, string Phone, string? Email, string InterestedModel, string? DealerCode, string? Source, string? SalesConsultant, string? Note);
 public record LostLeadDto(string ReasonCode, string? Note);
@@ -15,7 +21,8 @@ public record CreateQuotationDto(string? LeadCode, string CustomerName, string P
 public record RejectQuotationDto(string Reason);
 public record ConvertQuoteDto(string? Vin, string? Channel = null, bool CreateContractFirst = false);
 public record CreateContractDto(string? QuoteNo, string CustomerName, string Phone, string? TaxCode, string? DealerCode, string Model, string? SpecCode, string? ColorCode, decimal ListPrice, decimal Discount, decimal DepositRequired, string? SalesConsultant, string? Note);
-public record IssueInvoiceDto(string? TaxCode, string? Address, decimal VatRate = 10m);
+public record IssueInvoiceItemDto(string ItemName, string Unit, decimal Quantity, decimal UnitPrice, decimal VatRate);
+public record IssueInvoiceDto(string? TaxCode, string? Address, decimal VatRate = 10m, string? SeriesCode = null, List<IssueInvoiceItemDto>? Items = null);
 public record CancelInvoiceDto(string Reason);
 
 public interface ISalesService
@@ -29,7 +36,22 @@ public interface ISalesService
     Task<object?> DeliverAsync(string code);
     Task<object?> CloseOrderAsync(string code);
     Task<object?> CancelAsync(string code, string? reason = null, decimal forfeitFee = 0m);
+    Task<object?> RequestCancelAsync(string code, string reason, decimal forfeitFee = 0m);
+    Task<object?> RequestReturnAsync(string code, string reason, decimal restockingFee = 0m);
+    Task<object?> CompleteReturnAsync(string code, string? actor = null);
     Task<object> StatsAsync();
+
+    // Bank Loans & Refund Vouchers
+    Task<object> ListBankLoansAsync(string? status, string? q, int page = 1, int pageSize = 25);
+    Task<object> CreateBankLoanAsync(CreateBankLoanDto dto);
+    Task<object?> TransitionBankLoanAsync(string loanNo, BankLoanTransitionDto dto);
+    Task<object> ListRefundVouchersAsync(string? status, string? q, int page = 1, int pageSize = 25);
+    Task<object?> ActionRefundVoucherAsync(string voucherNo, RefundActionDto dto, string? actor = null);
+
+    // SLA Automation Engine
+    Task<object> ListSlaAlertsAsync(string? status, int page = 1, int pageSize = 25);
+    Task<object> RunSlaSweepAsync();
+    Task<object?> ResolveSlaAlertAsync(string alertCode);
 
     // Lead -> Qualified -> Quotation -> SalesContract -> SalesOrder
     Task<object> CreateLeadAsync(CreateLeadDto dto);
@@ -55,13 +77,14 @@ public interface ISalesService
     Task<object?> SignContractAsync(string contractNo, string? approver = null);
     Task<object?> ConvertContractToOrderAsync(string contractNo, ConvertQuoteDto? dto);
 
-    // Invoices & TT78
+    // Invoices & TT78 / NĐ 70/2025
     Task<object> ListInvoicesAsync(string? status = null, string? q = null, int page = 1, int pageSize = 300);
     Task<object?> IssueInvoiceAsync(string orderCode, IssueInvoiceDto? dto);
     Task<string?> GetInvoiceXmlAsync(string invoiceNo);
     Task<object?> ValidateTt78Async(string invoiceNo);
     Task<object?> SendHiloAsync(string invoiceNo);
     Task<object?> CancelInvoiceAsync(string invoiceNo, string reason);
+    Task<object?> HandleInvoiceNd70Async(string invoiceNo, InvoiceNd70Dto dto);
 
     // Audit Logs
     Task<object> ListAuditLogsAsync(string? entityType, string? entityCode, int page = 1, int pageSize = 50);
@@ -119,12 +142,77 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
 
     public async Task<object> CreateAsync(CreateOrderDto dto)
     {
-        if (dto.ListPrice <= 0) throw new InvalidOperationException("ListPrice phải > 0.");
-        if (dto.Discount < 0 || dto.Discount > dto.ListPrice) throw new InvalidOperationException("Discount không hợp lệ.");
-        var normVin = dto.Vin?.Trim().ToUpperInvariant();
+        if (dto.ListPrice <= 0 && (dto.Items is null || dto.Items.Count == 0))
+            throw new InvalidOperationException("ListPrice phải > 0.");
+        if (dto.Discount < 0 || (dto.ListPrice > 0 && dto.Discount > dto.ListPrice))
+            throw new InvalidOperationException("Discount không hợp lệ.");
+
+        var channel = string.IsNullOrWhiteSpace(dto.Channel) ? "Showroom" : dto.Channel.Trim();
+        var items = new List<SalesOrderItem>();
+        decimal listTotal = dto.ListPrice;
+        decimal discTotal = dto.Discount;
+
+        if (dto.Items is { Count: > 0 })
+        {
+            listTotal = 0m;
+            discTotal = 0m;
+            foreach (var line in dto.Items)
+            {
+                if (string.IsNullOrWhiteSpace(line.Model) || line.Quantity <= 0)
+                    throw new InvalidOperationException("Dòng sản phẩm trên đơn hàng phải có Tên và Số lượng > 0.");
+                var lineVin = line.Vin?.Trim().ToUpperInvariant();
+                await EnsureVinAvailableAsync(lineVin);
+                var gross = line.UnitPrice * line.Quantity;
+                var lineDisc = Math.Max(0m, line.DiscountAmount);
+                listTotal += gross;
+                discTotal += lineDisc;
+                items.Add(new SalesOrderItem
+                {
+                    SkuType = string.IsNullOrWhiteSpace(line.SkuType) ? "Vehicle" : line.SkuType.Trim(),
+                    Model = line.Model.Trim(),
+                    SpecCode = line.SpecCode?.Trim(),
+                    ColorCode = line.ColorCode?.Trim(),
+                    Vin = lineVin,
+                    Quantity = line.Quantity,
+                    UnitPrice = line.UnitPrice,
+                    DiscountAmount = lineDisc,
+                    VatRate = line.VatRate > 0 ? line.VatRate : 10m,
+                    LineTotal = Math.Max(0m, gross - lineDisc),
+                    Note = line.Note?.Trim()
+                });
+            }
+        }
+
+        var normVin = dto.Vin?.Trim().ToUpperInvariant() ?? items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Vin))?.Vin;
         await EnsureVinAvailableAsync(normVin);
 
+        decimal promoDisc = 0m;
+        string? appliedPromo = null;
+        if (!string.IsNullOrWhiteSpace(dto.PromoCode))
+        {
+            var pCode = dto.PromoCode.Trim().ToUpperInvariant();
+            var promo = await db.MasterPromotions.FirstOrDefaultAsync(p => p.OrgId == Org && p.PromoCode == pCode && p.IsActive);
+            if (promo is null) throw new InvalidOperationException($"Mã khuyến mãi '{pCode}' không tồn tại hoặc đã ngừng áp dụng.");
+            if (promo.UsedRedemptions >= promo.MaxRedemptions || promo.UsedBudget >= promo.TotalBudget)
+                throw new InvalidOperationException($"Chương trình '{pCode}' đã hết ngân sách hoặc lượt áp dụng.");
+            promoDisc = promo.DiscountType == "Percentage"
+                ? Math.Round(listTotal * (promo.DiscountValue / 100m), 0)
+                : promo.DiscountValue;
+            if (promo.MaxCapAmount > 0 && promoDisc > promo.MaxCapAmount) promoDisc = promo.MaxCapAmount;
+            promo.UsedRedemptions += 1;
+            promo.UsedBudget += promoDisc;
+            appliedPromo = pCode;
+        }
+
+        decimal platformFee = channel switch
+        {
+            "TikTok" => Math.Round((listTotal - discTotal - promoDisc) * 0.025m, 0),
+            "Shopee" => Math.Round((listTotal - discTotal - promoDisc) * 0.030m, 0),
+            _ => 0m
+        };
+
         var code = CodeGen.Next("SO");
+        var net = Math.Max(0m, listTotal - discTotal - promoDisc);
         var o = new SalesOrder
         {
             OrgId = Org,
@@ -132,21 +220,35 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             CustomerName = dto.CustomerName.Trim(),
             Phone = dto.Phone.Trim(),
             Vin = normVin,
-            Model = dto.Model.Trim(),
+            Model = string.IsNullOrWhiteSpace(dto.Model) ? (items.FirstOrDefault()?.Model ?? "") : dto.Model.Trim(),
             DealerCode = string.IsNullOrWhiteSpace(dto.DealerCode) ? "VN001" : dto.DealerCode.Trim(),
-            Channel = string.IsNullOrWhiteSpace(dto.Channel) ? "Showroom" : dto.Channel.Trim(),
+            Channel = channel,
             SalesConsultant = dto.SalesConsultant?.Trim(),
             VatRate = dto.VatRate > 0 ? dto.VatRate : 10m,
-            ListPrice = dto.ListPrice,
-            Discount = dto.Discount,
-            NetPrice = dto.ListPrice - dto.Discount,
-            Status = SalesStatus.Draft
+            ListPrice = listTotal,
+            Discount = discTotal,
+            AppliedPromoCode = appliedPromo,
+            PromoDiscount = promoDisc,
+            PlatformFee = platformFee,
+            NetPrice = net,
+            Status = SalesStatus.Draft,
+            Items = items
         };
+        if (o.Items.Count == 0)
+        {
+            o.Items.Add(new SalesOrderItem
+            {
+                SkuType = "Vehicle", Model = o.Model, Vin = normVin, Quantity = 1,
+                UnitPrice = listTotal, DiscountAmount = discTotal + promoDisc, VatRate = o.VatRate, LineTotal = net
+            });
+        }
         db.Orders.Add(o);
         await UpdateMasterVinStatusAsync(normVin, "Reserved", code);
-        AddAudit("SalesOrder", code, "Create", null, o.Status.ToString(), o.SalesConsultant, $"Tạo hợp đồng {o.Model} giá {o.NetPrice:N0} đ");
+        foreach (var it in o.Items.Where(x => !string.IsNullOrWhiteSpace(x.Vin) && x.Vin != normVin))
+            await UpdateMasterVinStatusAsync(it.Vin, "Reserved", code);
+        AddAudit("SalesOrder", code, "Create", null, o.Status.ToString(), o.SalesConsultant, $"Tạo hợp đồng {o.Model} ({o.Items.Count} dòng) giá {o.NetPrice:N0} đ");
         await db.SaveChangesAsync();
-        return new { o.Code, o.CustomerName, o.Model, o.NetPrice, status = o.Status.ToString() };
+        return new { o.Code, o.CustomerName, o.Model, o.NetPrice, o.AppliedPromoCode, o.PromoDiscount, itemCount = o.Items.Count, status = o.Status.ToString() };
     }
 
     public async Task<object> ListAsync(string? status, string? dealer, string? q = null, int page = 1, int pageSize = 500)
@@ -185,11 +287,14 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var o = await Get(code);
         if (o is null) return null;
+        var items = await db.OrderItems.Where(i => i.OrderId == o.Id).OrderBy(i => i.Id).ToListAsync();
         var pays = await db.Payments.Where(p => p.OrgId == Org && p.OrderId == o.Id).OrderBy(p => p.Id)
             .Select(p => new { p.Kind, p.MethodCode, p.Amount, p.RefNo, p.VerificationStatus, p.Notes, p.At }).ToListAsync();
         var inv = await db.Invoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderId == o.Id && i.Status == InvoiceStatus.Issued);
         var dos = await db.DeliveryOrders.Where(d => d.OrgId == Org && d.OrderId == o.Id).OrderByDescending(d => d.Id)
             .Select(d => new { d.DeliveryOrderNo, status = d.Status.ToString(), d.CreatedAt, d.DeliveredAt }).ToListAsync();
+        var loans = await db.BankLoans.Where(b => b.OrgId == Org && b.OrderId == o.Id).OrderByDescending(b => b.Id).ToListAsync();
+        var refunds = await db.RefundVouchers.Where(r => r.OrgId == Org && r.OrderId == o.Id).OrderByDescending(r => r.Id).ToListAsync();
         var logs = await db.AuditLogs.Where(a => a.OrgId == Org && a.EntityType == "SalesOrder" && a.EntityCode == o.Code)
             .OrderByDescending(a => a.Id).Take(20)
             .Select(a => new { a.Action, a.FromStatus, a.ToStatus, a.Actor, a.Detail, a.CreatedAt }).ToListAsync();
@@ -197,10 +302,14 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         {
             o.Code, o.CustomerName, o.Phone, o.Vin, o.Model, o.DealerCode, o.Channel, o.SalesConsultant,
             o.ContractNo, o.QuotationNo, o.VatRate, o.ForfeitFee, o.RefundAmount, o.CancelReason,
+            o.HasBankGuarantee, o.AppliedPromoCode, o.PromoDiscount, o.PlatformFee, o.FreightCost,
             o.ListPrice, o.Discount, o.NetPrice, o.Paid, outstanding = Math.Max(0m, o.NetPrice - o.Paid),
             status = o.Status.ToString(), o.CreatedAt, o.SignedAt, o.DeliveredAt, o.ClosedAt, o.CancelledAt,
+            items,
             payments = pays,
             deliveryOrders = dos,
+            bankLoans = loans,
+            refundVouchers = refunds,
             auditLogs = logs,
             invoiceNo = inv?.InvoiceNo
         };
@@ -347,6 +456,330 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         AddAudit("SalesOrder", o.Code, "Cancel", prev, o.Status.ToString(), "manager", $"Hủy HĐ: {o.CancelReason}; Hoàn cọc: {refund:N0} đ");
         await db.SaveChangesAsync();
         return new { o.Code, status = o.Status.ToString(), o.ForfeitFee, o.RefundAmount, o.CancelReason };
+    }
+
+    public async Task<object?> RequestCancelAsync(string code, string reason, decimal forfeitFee = 0m)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần nhập lý do đề xuất hủy hợp đồng.");
+        var o = await Get(code);
+        if (o is null) return null;
+        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.Cancelled or SalesStatus.Returned)
+            throw new InvalidOperationException($"Hợp đồng ở trạng thái {o.Status} không thể đề xuất hủy.");
+
+        var prev = o.Status.ToString();
+        var fee = Math.Max(0m, Math.Min(forfeitFee, o.Paid));
+        var refund = Math.Max(0m, o.Paid - fee);
+        o.ForfeitFee = fee;
+        o.RefundAmount = refund;
+        o.CancelReason = reason.Trim();
+        o.Status = SalesStatus.CancelRequested;
+
+        var vNo = CodeGen.Next("PC");
+        if (o.Paid > 0)
+        {
+            db.RefundVouchers.Add(new RefundVoucher
+            {
+                OrgId = Org, VoucherNo = vNo, OrderId = o.Id, OrderCode = o.Code,
+                CustomerName = o.CustomerName, PaidTotal = o.Paid, ForfeitFee = fee,
+                RefundAmount = refund, Reason = o.CancelReason, Status = "Pending"
+            });
+        }
+        AddAudit("SalesOrder", o.Code, "RequestCancel", prev, o.Status.ToString(), "sales-mgr", $"Đề xuất hủy & lập phiếu chi {vNo} (hoàn {refund:N0} đ)");
+        await db.SaveChangesAsync();
+        return new { o.Code, status = o.Status.ToString(), voucherNo = o.Paid > 0 ? vNo : null, o.ForfeitFee, o.RefundAmount };
+    }
+
+    public async Task<object?> RequestReturnAsync(string code, string reason, decimal restockingFee = 0m)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần nhập lý do hoàn trả xe / hoàn COD.");
+        var o = await Get(code);
+        if (o is null) return null;
+        if (o.Status != SalesStatus.Delivered)
+            throw new InvalidOperationException($"Chỉ đơn đã bàn giao (Delivered) mới được yêu cầu Hoàn trả (hiện tại: {o.Status}).");
+
+        var prev = o.Status.ToString();
+        var fee = Math.Max(0m, Math.Min(restockingFee, o.Paid));
+        var refund = Math.Max(0m, o.Paid - fee);
+        o.ForfeitFee = fee;
+        o.RefundAmount = refund;
+        o.CancelReason = reason.Trim();
+        o.Status = SalesStatus.ReturnRequested;
+        AddAudit("SalesOrder", o.Code, "RequestReturn", prev, o.Status.ToString(), "sales-mgr", $"Yêu cầu hoàn trả: {reason}");
+        await db.SaveChangesAsync();
+        return new { o.Code, status = o.Status.ToString(), o.ForfeitFee, o.RefundAmount };
+    }
+
+    public async Task<object?> CompleteReturnAsync(string code, string? actor = null)
+    {
+        var o = await Get(code);
+        if (o is null) return null;
+        if (o.Status != SalesStatus.ReturnRequested)
+            throw new InvalidOperationException($"Hợp đồng phải ở trạng thái ReturnRequested mới có thể chốt Hoàn kho.");
+
+        var prev = o.Status.ToString();
+        await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
+        if (o.Paid > 0 && o.RefundAmount > 0 && !await db.RefundVouchers.AnyAsync(r => r.OrgId == Org && r.OrderId == o.Id && r.Status != "Rejected"))
+        {
+            db.RefundVouchers.Add(new RefundVoucher
+            {
+                OrgId = Org, VoucherNo = CodeGen.Next("PC"), OrderId = o.Id, OrderCode = o.Code,
+                CustomerName = o.CustomerName, PaidTotal = o.Paid, ForfeitFee = o.ForfeitFee,
+                RefundAmount = o.RefundAmount, Reason = o.CancelReason ?? "Hoàn hàng", Status = "Approved",
+                ApprovedBy = actor ?? "director@minisales.local", ApprovedAt = DateTime.Now
+            });
+        }
+        o.Status = SalesStatus.Returned;
+        AddAudit("SalesOrder", o.Code, "CompleteReturn", prev, o.Status.ToString(), actor ?? "logistics", "Đã nhập hoàn kho VIN & lập chứng từ hoàn tiền");
+        await db.SaveChangesAsync();
+        return new { o.Code, status = o.Status.ToString(), o.RefundAmount };
+    }
+
+    // ===== Bank Loan Profiles =====
+    public async Task<object> ListBankLoansAsync(string? status, string? q, int page = 1, int pageSize = 25)
+    {
+        var query = db.BankLoans.Where(x => x.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
+        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var t = q.Trim();
+            list = list.Where(x => x.LoanNo.Contains(t, StringComparison.OrdinalIgnoreCase) || x.OrderCode.Contains(t, StringComparison.OrdinalIgnoreCase) || x.CustomerName.Contains(t, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var sz = Math.Clamp(pageSize, 1, 200);
+        var pg = Math.Max(1, page);
+        var items = list.Skip((pg - 1) * sz).Take(sz).ToList();
+        return new { items, totalCount = list.Count, page = pg, pageSize = sz, totalPages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)sz)) };
+    }
+
+    public async Task<object> CreateBankLoanAsync(CreateBankLoanDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.OrderCode) || dto.LoanAmount <= 0)
+            throw new InvalidOperationException("Cần Mã Hợp đồng và Số tiền vay > 0.");
+        var order = await Get(dto.OrderCode);
+        if (order is null) throw new InvalidOperationException($"Không tìm thấy hợp đồng '{dto.OrderCode}'.");
+        var bank = await db.MasterBankPartners.FirstOrDefaultAsync(b => b.OrgId == Org && b.BankCode == dto.BankCode.Trim().ToUpperInvariant());
+        var loanNo = CodeGen.Next("LN");
+        var ltv = order.NetPrice > 0 ? Math.Round(dto.LoanAmount * 100m / order.NetPrice, 1) : 75m;
+        var loan = new BankLoanProfile
+        {
+            OrgId = Org, LoanNo = loanNo, OrderId = order.Id, OrderCode = order.Code,
+            CustomerName = order.CustomerName, Phone = order.Phone,
+            BankCode = bank?.BankCode ?? dto.BankCode.Trim().ToUpperInvariant(),
+            BankName = bank?.BankName ?? dto.BankCode,
+            LoanAmount = dto.LoanAmount, LtvPercent = ltv,
+            TenorMonths = dto.TenorMonths > 0 ? dto.TenorMonths : 60,
+            InterestRate = dto.InterestRate > 0 ? dto.InterestRate : (bank?.PreferentialRate ?? 7.9m),
+            Status = "Submitted", Note = dto.Note?.Trim(), SubmittedAt = DateTime.Now
+        };
+        if (order.Status is SalesStatus.Signed or SalesStatus.Deposited)
+            order.Status = SalesStatus.BankPending;
+        db.BankLoans.Add(loan);
+        AddAudit("BankLoan", loanNo, "Create", null, loan.Status, "sales", $"Nộp hồ sơ vay {loan.BankName} ({loan.LoanAmount:N0} đ) cho HĐ {order.Code}");
+        await db.SaveChangesAsync();
+        return loan;
+    }
+
+    public async Task<object?> TransitionBankLoanAsync(string loanNo, BankLoanTransitionDto dto)
+    {
+        var code = loanNo.Trim().ToUpperInvariant();
+        var loan = await db.BankLoans.FirstOrDefaultAsync(x => x.OrgId == Org && x.LoanNo == code);
+        if (loan is null) return null;
+        var order = await db.Orders.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == loan.OrderId);
+        var prev = loan.Status;
+        var next = dto.Status.Trim();
+
+        if (next == "GuaranteeIssued")
+        {
+            loan.Status = "GuaranteeIssued";
+            loan.GuaranteeNo = string.IsNullOrWhiteSpace(dto.GuaranteeNo) ? $"BL-{loan.BankCode}-{DateTime.Now:yyMMdd}" : dto.GuaranteeNo.Trim();
+            loan.ApprovedAt = DateTime.Now;
+            if (order != null) order.HasBankGuarantee = true;
+        }
+        else if (next == "Disbursed")
+        {
+            loan.Status = "Disbursed";
+            loan.GuaranteeNo ??= $"BL-{loan.BankCode}-{DateTime.Now:yyMMdd}";
+            loan.ApprovedAt ??= DateTime.Now;
+            loan.DisbursedAt = DateTime.Now;
+            if (order != null)
+            {
+                order.HasBankGuarantee = true;
+                var payAmt = Math.Min(loan.LoanAmount, Math.Max(0m, order.NetPrice - order.Paid));
+                if (payAmt > 0)
+                {
+                    db.Payments.Add(new Payment
+                    {
+                        OrgId = Org, OrderId = order.Id, Kind = "Payment", MethodCode = "BankLoan",
+                        Amount = payAmt, RefNo = loan.LoanNo, VerificationStatus = "Verified",
+                        Notes = $"Giải ngân từ {loan.BankName} ({loan.GuaranteeNo})"
+                    });
+                    order.Paid += payAmt;
+                    order.Status = order.Paid >= order.NetPrice ? SalesStatus.Paid : SalesStatus.Deposited;
+                }
+            }
+        }
+        else if (next == "Rejected")
+        {
+            if (string.IsNullOrWhiteSpace(dto.RejectReason)) throw new InvalidOperationException("Cần nhập lý do ngân hàng từ chối.");
+            loan.Status = "Rejected";
+            loan.RejectReason = dto.RejectReason.Trim();
+        }
+        else
+        {
+            loan.Status = next;
+        }
+        if (!string.IsNullOrWhiteSpace(dto.Note)) loan.Note = dto.Note.Trim();
+        AddAudit("BankLoan", loan.LoanNo, "Transition", prev, loan.Status, "accountant", $"Cập nhật hồ sơ vay {loan.OrderCode} -> {loan.Status}");
+        await db.SaveChangesAsync();
+        return loan;
+    }
+
+    // ===== Refund Vouchers =====
+    public async Task<object> ListRefundVouchersAsync(string? status, string? q, int page = 1, int pageSize = 25)
+    {
+        var query = db.RefundVouchers.Where(x => x.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
+        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var t = q.Trim();
+            list = list.Where(x => x.VoucherNo.Contains(t, StringComparison.OrdinalIgnoreCase) || x.OrderCode.Contains(t, StringComparison.OrdinalIgnoreCase) || x.CustomerName.Contains(t, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        var sz = Math.Clamp(pageSize, 1, 200);
+        var pg = Math.Max(1, page);
+        return new { items = list.Skip((pg - 1) * sz).Take(sz).ToList(), totalCount = list.Count, page = pg, pageSize = sz, totalPages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)sz)) };
+    }
+
+    public async Task<object?> ActionRefundVoucherAsync(string voucherNo, RefundActionDto dto, string? actor = null)
+    {
+        var code = voucherNo.Trim().ToUpperInvariant();
+        var rv = await db.RefundVouchers.FirstOrDefaultAsync(x => x.OrgId == Org && x.VoucherNo == code);
+        if (rv is null) return null;
+        var prev = rv.Status;
+        var act = dto.Action.Trim();
+        if (act == "Approve")
+        {
+            rv.Status = "Approved";
+            rv.ApprovedBy = actor ?? "director@minisales.local";
+            rv.ApprovedAt = DateTime.Now;
+        }
+        else if (act == "Pay")
+        {
+            rv.Status = "Paid";
+            rv.PaidAt = DateTime.Now;
+            rv.ApprovedAt ??= DateTime.Now;
+            rv.ApprovedBy ??= actor ?? "ketoan@minisales.local";
+            if (!string.IsNullOrWhiteSpace(dto.MethodCode)) rv.MethodCode = dto.MethodCode.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.BankAccountNo)) rv.BankAccountNo = dto.BankAccountNo.Trim();
+
+            var order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.Id == rv.OrderId);
+            if (order != null && order.Status != SalesStatus.Cancelled)
+                await CancelAsync(order.Code, rv.Reason, rv.ForfeitFee);
+        }
+        else if (act == "Reject")
+        {
+            rv.Status = "Rejected";
+        }
+        AddAudit("RefundVoucher", rv.VoucherNo, act, prev, rv.Status, actor ?? "accountant", $"Phiếu chi hoàn {rv.RefundAmount:N0} đ cho HĐ {rv.OrderCode}");
+        await db.SaveChangesAsync();
+        return rv;
+    }
+
+    // ===== SLA Automation Engine =====
+    public async Task<object> ListSlaAlertsAsync(string? status, int page = 1, int pageSize = 25)
+    {
+        var query = db.SlaAlerts.Where(x => x.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
+        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        var sz = Math.Clamp(pageSize, 1, 200);
+        var pg = Math.Max(1, page);
+        return new
+        {
+            items = list.Skip((pg - 1) * sz).Take(sz).ToList(),
+            totalCount = list.Count,
+            page = pg,
+            pageSize = sz,
+            totalPages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)sz)),
+            openCount = list.Count(a => a.Status == "Open")
+        };
+    }
+
+    public async Task<object> RunSlaSweepAsync()
+    {
+        int created = 0, expiredQuotes = 0, releasedVins = 0;
+        var today = DateTime.Today;
+        var staleThreshold = DateTime.Now.AddHours(-72);
+
+        // AUTO-01: Auto-expire quotes past ValidUntil
+        var quotes = await db.Quotations.Where(q => q.OrgId == Org && (q.Status == QuotationStatus.Draft || q.Status == QuotationStatus.Sent) && q.ValidUntil < today).ToListAsync();
+        foreach (var q in quotes)
+        {
+            q.Status = QuotationStatus.Expired;
+            expiredQuotes++;
+            var alertCode = $"SLA-QT-{q.QuoteNo}";
+            if (!await db.SlaAlerts.AnyAsync(a => a.OrgId == Org && a.AlertCode == alertCode))
+            {
+                db.SlaAlerts.Add(new SlaAlert
+                {
+                    OrgId = Org, AlertCode = alertCode, RuleId = "AUTO-01", Severity = "Medium",
+                    EntityType = "Quotation", EntityCode = q.QuoteNo, Title = $"Báo giá {q.QuoteNo} quá hạn hiệu lực",
+                    Message = $"Tự động chuyển Expired quá ngày {q.ValidUntil:dd/MM/yyyy}.", AssignedTo = q.SalesConsultant, Status = "Open"
+                });
+                created++;
+            }
+        }
+
+        // AUTO-02: Reserved VINs > 72h with 0 paid
+        var reservedOrders = await db.Orders.Where(o => o.OrgId == Org && o.Vin != null && o.Paid <= 0 && o.Status == SalesStatus.Draft && o.CreatedAt < staleThreshold).ToListAsync();
+        foreach (var o in reservedOrders)
+        {
+            await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
+            o.Vin = null;
+            releasedVins++;
+            var alertCode = $"SLA-VIN-{o.Code}";
+            if (!await db.SlaAlerts.AnyAsync(a => a.OrgId == Org && a.AlertCode == alertCode))
+            {
+                db.SlaAlerts.Add(new SlaAlert
+                {
+                    OrgId = Org, AlertCode = alertCode, RuleId = "AUTO-02", Severity = "High",
+                    EntityType = "SalesOrder", EntityCode = o.Code, Title = $"Nhả VIN tự động quá 72h chưa cọc ({o.Code})",
+                    Message = "Đơn Draft quá 72 giờ không phát sinh phiếu thu cọc — đã tự động nhả VIN về kho Available.", AssignedTo = o.SalesConsultant, Status = "Open"
+                });
+                created++;
+            }
+        }
+
+        // AUTO-04: Delivered orders without Issued Invoice
+        var invoicedIds = (await db.Invoices.Where(i => i.OrgId == Org && i.Status == InvoiceStatus.Issued).Select(i => i.OrderId).ToListAsync()).ToHashSet();
+        var uninvoicedDelivered = await db.Orders.Where(o => o.OrgId == Org && o.Status == SalesStatus.Delivered).ToListAsync();
+        foreach (var o in uninvoicedDelivered.Where(x => !invoicedIds.Contains(x.Id)))
+        {
+            var alertCode = $"SLA-INV-{o.Code}";
+            if (!await db.SlaAlerts.AnyAsync(a => a.OrgId == Org && a.AlertCode == alertCode))
+            {
+                db.SlaAlerts.Add(new SlaAlert
+                {
+                    OrgId = Org, AlertCode = alertCode, RuleId = "AUTO-08", Severity = "High",
+                    EntityType = "SalesOrder", EntityCode = o.Code, Title = $"Đơn đã giao chưa xuất HĐĐT TT78 ({o.Code})",
+                    Message = $"Khách hàng {o.CustomerName} đã nhận xe nhưng chưa phát hành Hóa đơn GTGT.", AssignedTo = "Kế toán thuế", Status = "Open"
+                });
+                created++;
+            }
+        }
+
+        await db.SaveChangesAsync();
+        return new { createdAlerts = created, expiredQuotes, releasedVins, ranAt = DateTime.Now };
+    }
+
+    public async Task<object?> ResolveSlaAlertAsync(string alertCode)
+    {
+        var code = alertCode.Trim().ToUpperInvariant();
+        var al = await db.SlaAlerts.FirstOrDefaultAsync(x => x.OrgId == Org && x.AlertCode == code);
+        if (al is null) return null;
+        al.Status = "Resolved";
+        al.ResolvedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+        return al;
     }
 
     public async Task<object> StatsAsync()
@@ -868,6 +1301,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             i.InvoiceNo, i.OrderCode, i.CustomerName, i.TaxCode, i.Address, i.Model, i.Vin,
             i.VatRate, i.Subtotal, i.VatAmount, i.TotalAmount, i.TemplateCode, i.SeriesCode,
             i.AmountInWords, i.IsSignedXml, i.CqtCode, i.LookupUrl, i.CancelReason,
+            i.ActionType, i.RefInvoiceNo, i.AdjustmentNote, i.MinuteNo, i.AdjustAmount,
             status = i.Status.ToString(), i.IssuedAt
         }).ToListAsync();
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
@@ -882,9 +1316,43 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (await db.Invoices.AnyAsync(i => i.OrgId == Org && i.OrderId == o.Id && i.Status == InvoiceStatus.Issued))
             throw new InvalidOperationException($"Hợp đồng {o.Code} đã được xuất hóa đơn trước đó.");
 
-        var vatRate = dto?.VatRate is > 0 ? dto.VatRate : (o.VatRate > 0 ? o.VatRate : 10m);
-        var sub = Math.Round(o.NetPrice / (1m + vatRate / 100m), 0);
-        var vatAmt = o.NetPrice - sub;
+        var vatRate = dto?.VatRate is >= 0 ? dto.VatRate : (o.VatRate > 0 ? o.VatRate : 10m);
+        var seriesCode = string.IsNullOrWhiteSpace(dto?.SeriesCode) ? "C26TAA" : dto.SeriesCode.Trim().ToUpperInvariant();
+        var series = await db.MasterInvoiceSeries.FirstOrDefaultAsync(s => s.OrgId == Org && s.SeriesCode == seriesCode && s.IsActive);
+        if (series != null) series.CurrentNumber += 1;
+
+        var invItems = new List<SalesInvoiceItem>();
+        decimal sub = 0m, vatAmt = 0m, totalAmt = 0m;
+        if (dto?.Items is { Count: > 0 })
+        {
+            int idx = 1;
+            foreach (var it in dto.Items)
+            {
+                var lineGross = it.Quantity * it.UnitPrice;
+                var rate = it.VatRate < 0 ? 0m : it.VatRate;
+                var lineSub = Math.Round(lineGross / (1m + rate / 100m), 0);
+                var lineVat = lineGross - lineSub;
+                sub += lineSub; vatAmt += lineVat; totalAmt += lineGross;
+                invItems.Add(new SalesInvoiceItem
+                {
+                    LineNo = idx++, ItemName = it.ItemName.Trim(), Unit = it.Unit,
+                    Quantity = it.Quantity, UnitPrice = it.UnitPrice, VatRate = it.VatRate,
+                    Subtotal = lineSub, VatAmount = lineVat, LineTotal = lineGross
+                });
+            }
+        }
+        else
+        {
+            totalAmt = o.NetPrice;
+            sub = Math.Round(o.NetPrice / (1m + vatRate / 100m), 0);
+            vatAmt = o.NetPrice - sub;
+            invItems.Add(new SalesInvoiceItem
+            {
+                LineNo = 1, ItemName = $"{o.Model} (VIN: {o.Vin ?? "N/A"})", Unit = "Chiếc",
+                Quantity = 1m, UnitPrice = o.NetPrice, VatRate = vatRate, Subtotal = sub, VatAmount = vatAmt, LineTotal = totalAmt
+            });
+        }
+
         var invNo = CodeGen.Next("HD");
         var inv = new SalesInvoice
         {
@@ -892,18 +1360,83 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             OrderId = o.Id, OrderCode = o.Code, CustomerName = o.CustomerName,
             TaxCode = dto?.TaxCode?.Trim(), Address = dto?.Address?.Trim(),
             Model = o.Model, Vin = o.Vin, VatRate = vatRate,
-            Subtotal = sub, VatAmount = vatAmt, TotalAmount = o.NetPrice,
-            TemplateCode = "1", SeriesCode = "C26TAA",
-            AmountInWords = VietnameseMoneyHelper.ReadAmount(o.NetPrice),
+            Subtotal = sub, VatAmount = vatAmt, TotalAmount = totalAmt,
+            TemplateCode = series?.TemplateCode ?? "1", SeriesCode = seriesCode,
+            AmountInWords = VietnameseMoneyHelper.ReadAmount(totalAmt),
             IsSignedXml = true, CqtCode = "M1-26-" + invNo,
             LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{invNo}",
-            Status = InvoiceStatus.Issued, IssuedAt = DateTime.Now
+            ActionType = "Original",
+            Status = InvoiceStatus.Issued, IssuedAt = DateTime.Now,
+            Items = invItems
         };
         inv.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(inv);
         db.Invoices.Add(inv);
-        AddAudit("SalesInvoice", invNo, "Issue", null, inv.Status.ToString(), "accountant", $"Xuất HĐĐT TT78 cho {o.Code}, VAT {vatRate}%");
+        AddAudit("SalesInvoice", invNo, "Issue", null, inv.Status.ToString(), "accountant", $"Xuất HĐĐT TT78 ({seriesCode}) cho {o.Code}, VAT {vatRate}%");
         await db.SaveChangesAsync();
-        return new { inv.InvoiceNo, inv.OrderCode, inv.VatRate, inv.Subtotal, inv.VatAmount, inv.TotalAmount, inv.AmountInWords, inv.CqtCode, status = inv.Status.ToString(), inv.IssuedAt };
+        return new { inv.InvoiceNo, inv.OrderCode, inv.VatRate, inv.Subtotal, inv.VatAmount, inv.TotalAmount, inv.AmountInWords, inv.CqtCode, inv.SeriesCode, status = inv.Status.ToString(), inv.IssuedAt };
+    }
+
+    public async Task<object?> HandleInvoiceNd70Async(string invoiceNo, InvoiceNd70Dto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Reason))
+            throw new InvalidOperationException("Theo NĐ 70/2025, bắt buộc nhập lý do & số biên bản thỏa thuận.");
+        var code = invoiceNo.Trim().ToUpperInvariant();
+        var orig = await db.Invoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.InvoiceNo == code);
+        if (orig is null) return null;
+
+        var act = dto.ActionType.Trim();
+        var minuteNo = string.IsNullOrWhiteSpace(dto.MinuteNo) ? CodeGen.Next("BB70") : dto.MinuteNo.Trim().ToUpperInvariant();
+
+        if (act.Equals("CancelWithMinute", StringComparison.OrdinalIgnoreCase))
+        {
+            var prev = orig.Status.ToString();
+            orig.Status = InvoiceStatus.CancelledWithMinute;
+            orig.CancelReason = dto.Reason.Trim();
+            orig.MinuteNo = minuteNo;
+            orig.AdjustmentNote = $"Hủy theo Biên bản NĐ 70/2025 số {minuteNo}: {dto.Reason}";
+            AddAudit("SalesInvoice", orig.InvoiceNo, "CancelWithMinute", prev, orig.Status.ToString(), "accountant", orig.AdjustmentNote);
+            await db.SaveChangesAsync();
+            return new { orig.InvoiceNo, status = orig.Status.ToString(), orig.MinuteNo, orig.AdjustmentNote };
+        }
+
+        if (act.Equals("Adjust", StringComparison.OrdinalIgnoreCase) || act.Equals("Replace", StringComparison.OrdinalIgnoreCase))
+        {
+            var isReplace = act.Equals("Replace", StringComparison.OrdinalIgnoreCase);
+            var newInvNo = CodeGen.Next("HD");
+            var newTotal = isReplace ? orig.TotalAmount : Math.Max(0m, orig.TotalAmount + dto.AdjustAmount);
+            var rate = orig.VatRate > 0 ? orig.VatRate : 10m;
+            var newSub = Math.Round(newTotal / (1m + rate / 100m), 0);
+            var newVat = newTotal - newSub;
+
+            var child = new SalesInvoice
+            {
+                OrgId = Org, InvoiceNo = newInvNo, OrderId = orig.OrderId, OrderCode = orig.OrderCode,
+                CustomerName = string.IsNullOrWhiteSpace(dto.NewCustomerName) ? orig.CustomerName : dto.NewCustomerName.Trim(),
+                TaxCode = string.IsNullOrWhiteSpace(dto.NewTaxCode) ? orig.TaxCode : dto.NewTaxCode.Trim(),
+                Address = string.IsNullOrWhiteSpace(dto.NewAddress) ? orig.Address : dto.NewAddress.Trim(),
+                Model = orig.Model, Vin = orig.Vin, VatRate = rate,
+                Subtotal = newSub, VatAmount = newVat, TotalAmount = newTotal,
+                TemplateCode = orig.TemplateCode, SeriesCode = orig.SeriesCode,
+                AmountInWords = VietnameseMoneyHelper.ReadAmount(newTotal),
+                IsSignedXml = true, CqtCode = "M1-26-" + newInvNo,
+                LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{newInvNo}",
+                ActionType = isReplace ? "Replace" : "Adjust",
+                RefInvoiceNo = orig.InvoiceNo, MinuteNo = minuteNo,
+                AdjustmentNote = $"{(isReplace ? "Thay thế" : "Điều chỉnh")} cho HĐ {orig.InvoiceNo} theo BB {minuteNo}: {dto.Reason}",
+                AdjustAmount = dto.AdjustAmount,
+                Status = InvoiceStatus.Issued, IssuedAt = DateTime.Now
+            };
+            child.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(child);
+            orig.Status = isReplace ? InvoiceStatus.Replaced : InvoiceStatus.Adjusted;
+            orig.MinuteNo = minuteNo;
+            orig.AdjustmentNote = $"Đã {(isReplace ? "thay thế" : "điều chỉnh")} bởi HĐ {newInvNo}";
+            db.Invoices.Add(child);
+            AddAudit("SalesInvoice", newInvNo, child.ActionType, orig.InvoiceNo, child.Status.ToString(), "accountant", child.AdjustmentNote);
+            await db.SaveChangesAsync();
+            return new { originalInvoiceNo = orig.InvoiceNo, originalStatus = orig.Status.ToString(), newInvoiceNo = child.InvoiceNo, actionType = child.ActionType, child.MinuteNo, child.TotalAmount };
+        }
+
+        throw new InvalidOperationException("ActionType NĐ 70/2025 phải là Adjust, Replace hoặc CancelWithMinute.");
     }
 
     public async Task<string?> GetInvoiceXmlAsync(string invoiceNo)

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch, fmtDT } from '../api/client';
+import { FileSpreadsheet, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -47,6 +48,10 @@ export const AuditLogsPage: React.FC = () => {
         <div>
           <h2 className="card-title">Nhật ký Kiểm toán Chuyển trạng thái (Audit History)</h2>
           <div className="muted">Ghi nhận mọi thay đổi trạng thái Lead-to-Cash, Phê duyệt CK &gt;10%, VIN, DO &amp; Master Data</div>
+        </div>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
         </div>
       </div>
 

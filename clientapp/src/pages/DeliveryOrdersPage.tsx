@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { apiFetch, fmtDT } from '../api/client';
+import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -18,7 +18,7 @@ export const DeliveryOrdersPage: React.FC = () => {
   const [form, setForm] = useState({ orderCode: '', recipientName: '', recipientPhone: '', deliveryAddress: '', transporterName: 'Đội xe trung tâm', plateNo: '', remark: '' });
 
   const [completeModal, setCompleteModal] = useState<{ doNo: string; odoKm: number; keyCount: number; handoverNote: string } | null>(null);
-  const [cancelModal, setCancelModal] = useState<{ doNo: string; reason: string } | null>(null);
+  const [cancelModal, setCancelModal] = useState<{ doNo: string; reason: string; mode: 'cancel' | 'fail' } | null>(null);
 
   const load = async (pg = page, sz = pageSize) => {
     try {
@@ -83,11 +83,14 @@ export const DeliveryOrdersPage: React.FC = () => {
     e.preventDefault();
     if (!cancelModal) return;
     try {
-      await apiFetch(`/api/delivery-orders/${encodeURIComponent(cancelModal.doNo)}/cancel`, {
+      const ep = cancelModal.mode === 'fail'
+        ? `/api/v1/delivery-orders/${encodeURIComponent(cancelModal.doNo)}/fail`
+        : `/api/delivery-orders/${encodeURIComponent(cancelModal.doNo)}/cancel`;
+      await apiFetch(ep, {
         method: 'POST',
         body: JSON.stringify({ reason: cancelModal.reason }),
       }, () => openLogin());
-      showFlash(true, `Đã hủy lệnh giao xe ${cancelModal.doNo}`);
+      showFlash(true, `${cancelModal.mode === 'fail' ? 'Đã ghi nhận giao thất bại' : 'Đã hủy lệnh giao xe'} ${cancelModal.doNo}`);
       setCancelModal(null);
       await load(page, pageSize);
     } catch (err: any) {
@@ -112,10 +115,16 @@ export const DeliveryOrdersPage: React.FC = () => {
           {r.status === 'Pending' && <button type="button" className="btn xs primary" onClick={() => act(r.deliveryOrderNo, `delivery-orders/${encodeURIComponent(r.deliveryOrderNo)}/approve`, 'Duyệt xuất kho')}>Duyệt xuất</button>}
           {r.status === 'Approved' && <button type="button" className="btn xs warning" onClick={() => act(r.deliveryOrderNo, `v1/delivery-orders/${encodeURIComponent(r.deliveryOrderNo)}/dispatch`, 'Xuất bãi')}>Xuất bãi</button>}
           {(r.status === 'Approved' || r.status === 'InTransit') && (
-            <button type="button" className="btn xs success" onClick={() => setCompleteModal({ doNo: r.deliveryOrderNo, odoKm: 10, keyCount: 2, handoverNote: '' })}>Bàn giao</button>
+            <>
+              <button type="button" className="btn xs success" onClick={() => setCompleteModal({ doNo: r.deliveryOrderNo, odoKm: 10, keyCount: 2, handoverNote: '' })}>Bàn giao</button>
+              <button type="button" className="btn xs warning" onClick={() => setCancelModal({ doNo: r.deliveryOrderNo, reason: '', mode: 'fail' })}>Thất bại</button>
+            </>
+          )}
+          {r.status === 'DeliveryFailed' && (
+            <button type="button" className="btn xs primary" onClick={() => act(r.deliveryOrderNo, `v1/delivery-orders/${encodeURIComponent(r.deliveryOrderNo)}/reschedule`, 'Hẹn lịch giao lại')}>Hẹn lại</button>
           )}
           {r.status !== 'Delivered' && r.status !== 'Cancelled' && (
-            <button type="button" className="btn xs danger" onClick={() => setCancelModal({ doNo: r.deliveryOrderNo, reason: '' })}>Hủy</button>
+            <button type="button" className="btn xs danger" onClick={() => setCancelModal({ doNo: r.deliveryOrderNo, reason: '', mode: 'cancel' })}>Hủy</button>
           )}
         </div>
       ),
@@ -127,11 +136,13 @@ export const DeliveryOrdersPage: React.FC = () => {
       <div className="card-header">
         <div>
           <h2 className="card-title">Lệnh Xuất kho &amp; Bàn giao Xe (Delivery Order)</h2>
-          <div className="muted">Pending → Approved → InTransit → Delivered (yêu cầu PDI Passed &amp; Thanh toán đủ)</div>
+          <div className="muted">Pending → Approved → InTransit → Delivered | DeliveryFailed → Rescheduled (yêu cầu PDI Passed &amp; Đủ tiền/Bảo lãnh NH)</div>
         </div>
-        <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} /> Lập Lệnh giao xe (DO)
-        </button>
+        <div className="row">
+          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
+          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Lập Lệnh giao xe (DO)</button>
+        </div>
       </div>
 
       <div className="filter-bar">
@@ -143,6 +154,8 @@ export const DeliveryOrdersPage: React.FC = () => {
             <option value="Approved">Approved (Đã duyệt xuất)</option>
             <option value="InTransit">InTransit (Đang vận chuyển)</option>
             <option value="Delivered">Delivered (Đã bàn giao)</option>
+            <option value="DeliveryFailed">DeliveryFailed (Giao thất bại)</option>
+            <option value="Rescheduled">Rescheduled (Đã hẹn lại)</option>
             <option value="Cancelled">Cancelled (Đã hủy)</option>
           </select>
         </div>
