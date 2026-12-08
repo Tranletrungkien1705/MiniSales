@@ -176,4 +176,18 @@ public class ExportEndpointTests : IClassFixture<ExportWebApplicationFactory>
         var resp = await client.GetAsync("/api/v1/export/sales.xlsx");
         Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
     }
+
+    [Fact]
+    public async Task ExportSalesSummaryPdf_Returns200_PdfMime_AndPdfHeader()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var resp = await client.GetAsync("/api/v1/export/sales.pdf");
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal("application/pdf", resp.Content.Headers.ContentType?.MediaType);
+
+        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        Assert.True(bytes.Length > 1000);
+        Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
+    }
 }

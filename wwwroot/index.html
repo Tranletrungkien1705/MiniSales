@@ -194,6 +194,7 @@
     <nav class="vc-top-tabs" id="topTabs"></nav>
     <div class="vc-top-right">
       <button type="button" class="vc-top-btn" id="btnExportExcel">Xuất Excel Bán hàng (.xlsx)</button>
+      <button type="button" class="vc-top-btn" id="btnExportPdf">In / Tải PDF</button>
       <button type="button" class="vc-top-btn" id="btnCmdOpen">Tìm nhanh <span class="vc-kbd">Ctrl+K</span></button>
       <a class="vc-top-btn" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">Portal ↗</a>
       <button type="button" class="vc-top-btn" id="btnAuthStatus">Đăng nhập</button>
@@ -827,6 +828,7 @@
 
   document.getElementById('btnHomeBrand').onclick = () => switchTab('overview');
   document.getElementById('btnExportExcel').onclick = (e) => downloadFile('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', e.currentTarget);
+  document.getElementById('btnExportPdf').onclick = (e) => downloadFile('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', e.currentTarget);
   document.getElementById('btnCollapse').onclick = () => { state.collapsed = !state.collapsed; renderShell(); };
   document.getElementById('sidebarSearch').oninput = e => { state.navFilter = e.target.value; renderShell(); };
   document.getElementById('btnCmdOpen').onclick = openCmdPalette;

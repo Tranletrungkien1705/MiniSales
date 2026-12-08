@@ -451,6 +451,15 @@ app.MapGet("/api/v1/export/sales.xlsx", async (IExportService exportSvc, Cancell
         "minisales-bao-cao-ban-hang.xlsx");
 }).RequireAuthorization();
 
+app.MapGet("/api/v1/export/sales.pdf", async (IExportService exportSvc, CancellationToken ct) =>
+{
+    var bytes = await exportSvc.ExportSalesSummaryPdfAsync(ct);
+    return Results.File(
+        bytes,
+        "application/pdf",
+        "minisales-bao-cao-ban-hang.pdf");
+}).RequireAuthorization();
+
 app.MapGet("/api/v1/export/orders/{id}/contract.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
 {
     var res = await exportSvc.ExportOrderContractPdfAsync(id, ct);
