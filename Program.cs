@@ -64,7 +64,7 @@ builder.Services.AddVinaCorePlatform(opts =>
 builder.Services.AddHttpClient();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -84,7 +84,29 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o =>
+{
+    // Khóa mọi /api/* còn sót (trừ các prefix công khai); các đường dẫn khác (SPA, static) vẫn mở.
+    string[] openPrefixes = ["/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/v1/copilot"];
+    o.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAssertion(c =>
+        {
+            if (c.Resource is not Microsoft.AspNetCore.Http.HttpContext hc) return c.User.Identity?.IsAuthenticated == true;
+            var p = hc.Request.Path;
+            if (!p.StartsWithSegments("/api")) return true;
+            if (p.StartsWithSegments("/health") || p.StartsWithSegments("/healthz")) return true;
+            foreach (var pre in openPrefixes) if (p.StartsWithSegments(pre)) return true;
+            return c.User.Identity?.IsAuthenticated == true;
+        }).Build();
+});
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(origin =>
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        return u.Host == "localhost" || u.Host == "127.0.0.1"
+            || (u.Scheme == "https" && (u.Host == "onrender.com" || u.Host.EndsWith(".onrender.com")));
+    })
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
@@ -124,6 +146,7 @@ else
 
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "minisales");
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 
