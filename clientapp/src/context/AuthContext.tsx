@@ -11,9 +11,11 @@ export interface SessionInfo {
   ssoLoginUrl?: string;
   ssoRegisterUrl?: string;
   ssoPortalUrl?: string;
+  checked?: boolean;
 }
 
 const DEFAULT_SESSION: SessionInfo = {
+  checked: false,
   authenticated: false,
   name: null,
   email: null,
@@ -27,6 +29,7 @@ const DEFAULT_SESSION: SessionInfo = {
 
 interface AuthContextValue {
   session: SessionInfo;
+  ssoError: string;
   loadingSession: boolean;
   startSsoLogin: () => void;
   openLogin: (notice?: string) => void;
@@ -42,6 +45,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<SessionInfo>(DEFAULT_SESSION);
   const [loadingSession, setLoadingSession] = useState(true);
+  const [ssoError, setSsoError] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('sso_error') || '';
+    } catch {
+      return '';
+    }
+  });
   const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
 
   const showFlash = useCallback((ok: boolean, text: string) => {
@@ -62,12 +72,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshSession = useCallback(async () => {
     try {
       const s = await apiFetch<SessionInfo>('/api/auth/session');
-      const merged = { ...DEFAULT_SESSION, ...s };
+      const merged = { ...DEFAULT_SESSION, ...s, checked: true };
       setSession(merged);
       return merged;
     } catch {
-      setSession(DEFAULT_SESSION);
-      return DEFAULT_SESSION;
+      const fallback = { ...DEFAULT_SESSION, checked: true };
+      setSession(fallback);
+      return fallback;
     } finally {
       setLoadingSession(false);
     }
@@ -77,6 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const params = new URLSearchParams(window.location.search);
     const ssoErr = params.get('sso_error');
     if (ssoErr) {
+      setSsoError(ssoErr);
       showFlash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
       params.delete('sso_error');
       const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
@@ -97,7 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await res.json().catch(() => ({}));
       ssoLogoutUrl = data?.ssoLogoutUrl || null;
     } catch { /* ignore */ }
-    setSession(DEFAULT_SESSION);
+    setSession({ ...DEFAULT_SESSION, checked: true });
     if (ssoLogoutUrl) {
       window.location.assign(ssoLogoutUrl);
     }
@@ -107,6 +119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         session,
+        ssoError,
         loadingSession,
         startSsoLogin,
         openLogin,

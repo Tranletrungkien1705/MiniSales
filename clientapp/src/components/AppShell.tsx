@@ -8,7 +8,6 @@ import {
   Car,
   ClipboardCheck,
   CreditCard,
-  DollarSign,
   FileSpreadsheet,
   FileText,
   History,
@@ -81,12 +80,15 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, loadingSession, startSsoLogin, logout, flash, clearFlash, showFlash } = useAuth();
+  const { session, ssoError, startSsoLogin, logout, flash, clearFlash, showFlash } = useAuth();
   const { exportConfig } = useVinaPageExportContext();
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
-  const [masterExpanded, setMasterExpanded] = useState(false);
+  const [openGroups, setOpenGroups] = useState<string[]>(() => {
+    const active = NAV_ITEMS.find((n) => n.path === window.location.pathname) || NAV_ITEMS[0];
+    return [active.group];
+  });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -121,7 +123,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     setMobileOpen(false);
-  }, [location.pathname]);
+    const g = currentItem.group;
+    setOpenGroups((prev) => (prev.includes(g) ? prev : [...prev, g]));
+  }, [location.pathname, currentItem.group]);
+
+  useEffect(() => {
+    if (session.checked && !session.authenticated && !ssoError) {
+      const base = session?.ssoLoginUrl || '/api/auth/sso/login';
+      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    }
+  }, [session.checked, session.authenticated, session?.ssoLoginUrl, ssoError]);
+
+  const toggleGroup = (g: string) =>
+    setOpenGroups((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+
+  // Export bar only on tabular / report / voucher screens that registered export handlers.
+  const exportAllowed = location.pathname !== '/';
+  const showExportBar = exportAllowed && !!(exportConfig?.onExportExcel || exportConfig?.onExportPdf);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -160,8 +178,44 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const ssoPortalUrl = session?.ssoPortalUrl || 'https://minisso.onrender.com/portal';
   const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
 
+  if (!session.checked || (!session.authenticated && !ssoError)) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20, textAlign: 'center' }}>
+        <div>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
+      </div>
+    );
+  }
+
+  if (!session.authenticated) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
+        <div className="card auth-gate" style={{ margin: 0 }}>
+          <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>MS</div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
+            MiniSales — Lead-to-Cash &amp; Phân phối Đại lý Ô tô
+          </h2>
+          <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
+            Đăng nhập MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
+              Đăng nhập tập trung qua MiniSSO
+            </button>
+            <a
+              href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+              className="btn ghost"
+              style={{ textDecoration: 'none' }}
+            >
+              Đăng ký tài khoản mới
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="vc-shell">
+    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <header className="vc-topbar">
         <div className="vc-topbar-left">
           <button
@@ -171,6 +225,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             aria-label="Mở menu điều hướng"
           >
             {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+          <button
+            type="button"
+            className="vc-collapse-btn vc-desktop-toggle"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            title="Thu gọn / Mở rộng menu"
+            aria-label="Thu gọn / Mở rộng menu"
+          >
+            {sidebarCollapsed ? '☰' : '⇄'}
           </button>
           <div className="vc-brand" onClick={() => navigate('/')}>
             <div className="vc-brand-mark">MS</div>
@@ -188,30 +251,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <div className="vc-top-right">
-          {session.authenticated && (
-            <>
-              <button
-                type="button"
-                className="vc-top-btn accent"
-                disabled={!!exportBusy || !exportConfig?.onExportExcel}
-                onClick={() => void handleScreenExport('xlsx')}
-                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || currentItem.label}`}
-              >
-                <FileSpreadsheet size={14} />
-                <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-              </button>
-              <button
-                type="button"
-                className="vc-top-btn accent"
-                disabled={!!exportBusy || !exportConfig?.onExportPdf}
-                onClick={() => void handleScreenExport('pdf')}
-                title={`In / Tải PDF · ${exportConfig?.title || currentItem.label}`}
-              >
-                <Printer size={14} />
-                <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
-              </button>
-            </>
-          )}
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQuery(''); }}>
             <Search size={13} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
           </button>
@@ -234,16 +273,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <div className="vc-body">
         {mobileOpen && <div className="vc-mobile-backdrop" onClick={() => setMobileOpen(false)} />}
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
+        <aside className={`vc-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng Nghiệp vụ</span>
             <button
               type="button"
               className="vc-collapse-btn"
-              onClick={() => setCollapsed((v) => !v)}
+              onClick={() => setSidebarCollapsed((v) => !v)}
               title="Thu gọn / Mở rộng menu"
             >
-              ⇄
+              {sidebarCollapsed ? '☰' : '⇄'}
             </button>
             <button
               type="button"
@@ -265,24 +304,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <div className="vc-subnav">
             {groupedNav.map((grp) => {
-              const isTier4 = grp.group === TIER_4;
-              const isExpanded = !isTier4 || masterExpanded || Boolean(navSearch.trim()) || location.pathname.startsWith('/masters');
+              const isOpen = Boolean(navSearch.trim()) || openGroups.includes(grp.group);
               return (
                 <div key={grp.group}>
-                  {isTier4 ? (
-                    <button
-                      type="button"
-                      className="vc-nav-group"
-                      style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: 8 }}
-                      onClick={() => setMasterExpanded((v) => !v)}
-                    >
-                      <span>{grp.group}</span>
-                      <span>{isExpanded ? '▾' : '▸'}</span>
-                    </button>
-                  ) : (
-                    <div className="vc-nav-group">{grp.group}</div>
-                  )}
-                  {isExpanded && grp.items.map((item) => (
+                  <button
+                    type="button"
+                    className="vc-nav-group vc-nav-group-btn"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleGroup(grp.group)}
+                  >
+                    <span>{grp.group}</span>
+                    <span>{isOpen ? '▾' : '▸'}</span>
+                  </button>
+                  {isOpen && grp.items.map((item) => (
                     <NavLink
                       key={item.path}
                       to={item.path}
@@ -317,22 +351,32 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span>/</span>
               <strong>{currentItem.label}</strong>
             </div>
-            <div className="row">
-              {session.authenticated ? (
-                <>
-                  <button type="button" className="btn xs ghost" onClick={() => navigate('/reports/bi')}>
-                    <DollarSign size={13} /> Báo cáo BI &amp; Doanh thu
+            {showExportBar && (
+              <div className="row">
+                {exportConfig?.onExportExcel && (
+                  <button
+                    type="button"
+                    className="btn xs teal"
+                    disabled={!!exportBusy}
+                    onClick={() => void handleScreenExport('xlsx')}
+                    title={`Xuất Excel (.xlsx) · ${exportConfig?.title || currentItem.label}`}
+                  >
+                    <FileSpreadsheet size={13} /> {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
                   </button>
-                  <button type="button" className="btn xs ghost" onClick={() => navigate('/invoices')}>
-                    <Receipt size={13} /> XML TT78 / Hilo
+                )}
+                {exportConfig?.onExportPdf && (
+                  <button
+                    type="button"
+                    className="btn xs teal"
+                    disabled={!!exportBusy}
+                    onClick={() => void handleScreenExport('pdf')}
+                    title={`In / Tải PDF · ${exportConfig?.title || currentItem.label}`}
+                  >
+                    <Printer size={13} /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
                   </button>
-                </>
-              ) : (
-                <button type="button" className="btn sm" onClick={startSsoLogin}>
-                  Đăng nhập MiniSSO
-                </button>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="content-body">
@@ -345,38 +389,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             )}
 
-            {loadingSession ? (
-              <div className="card muted">Đang đồng bộ phiên định danh tập trung MiniSSO...</div>
-            ) : !session.authenticated ? (
-              <div className="card auth-gate">
-                <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>MS</div>
-                <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
-                  MiniSales — Lead-to-Cash &amp; Phân phối Đại lý Ô tô
-                </h2>
-                <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
-                  Hệ thống sử dụng <strong>MiniSSO Tập trung</strong> để quản trị Tài khoản &amp; Tổ chức dùng chung cho toàn bộ hệ sinh thái VinaCore. Nếu bạn đã đăng nhập trên MiniSSO, hệ thống sẽ tự động kết nối trong 1 lần bấm.
-                </p>
-                <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                  <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
-                    Đăng nhập tập trung qua MiniSSO
-                  </button>
-                  <a
-                    href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
-                    className="btn ghost"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    Đăng ký tài khoản mới (Lần đầu)
-                  </a>
-                </div>
-                <div style={{ marginTop: 14, fontSize: 12.5 }}>
-                  <a href={ssoPortalUrl} className="muted" style={{ textDecoration: 'underline' }}>
-                    ← Quay lại Cổng 39 Ứng dụng VinaCore
-                  </a>
-                </div>
-              </div>
-            ) : (
-              children
-            )}
+            {children}
           </div>
         </main>
       </div>
