@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { Plus } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const ContractsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -32,6 +34,24 @@ export const ContractsPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Hợp đồng Mua bán Xe (HĐMB)',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Hợp đồng Mua bán Xe (HĐMB)',
+      ['Số HĐMB', 'Số Báo giá', 'Mã Đơn bán', 'Khách hàng', 'SĐT', 'MST', 'Dòng xe', 'Giá trị HĐMB', 'Cọc yêu cầu', 'Trạng thái', 'Ngày ký'],
+      rows.map((r) => [r.contractNo, r.quoteNo || '', r.orderCode || '', r.customerName, r.phone, r.taxCode || '', r.model, r.totalValue, r.depositRequired, r.status, fmtDT(r.signedAt || r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH HỢP ĐỒNG MUA BÁN XE (HĐMB)',
+      ['Số HĐMB', 'Đơn bán', 'Khách hàng', 'Dòng xe', 'Giá trị HĐMB', 'Cọc YC', 'Trạng thái'],
+      rows.map((r) => [r.contractNo, r.orderCode || '—', `${r.customerName} (${r.phone})`, r.model, fmtMoney(r.totalValue), fmtMoney(r.depositRequired), r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,8 +114,6 @@ export const ContractsPage: React.FC = () => {
           <div className="muted">Quản lý ký kết HĐMB (Draft → Signed → Converted thành SalesOrder)</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
             <Plus size={14} /> Lập HĐMB mới
           </button>
@@ -131,7 +149,7 @@ export const ContractsPage: React.FC = () => {
       />
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Lập Hợp đồng Mua bán Xe (HĐMB)</h2>
@@ -152,7 +170,7 @@ export const ContractsPage: React.FC = () => {
               <button type="submit" className="btn sm">Tạo HĐMB</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

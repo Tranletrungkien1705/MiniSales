@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { Plus, Printer } from 'lucide-react';
+import { apiFetch, downloadBinary, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const OrdersPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -40,6 +42,24 @@ export const OrdersPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Đơn Bán hàng & Thu tiền (SalesOrder)',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Đơn Bán hàng và Thu tiền (SalesOrder)',
+      ['Mã Đơn', 'Khách hàng', 'SĐT', 'Dòng xe', 'Đại lý', 'Kênh', 'Số khung VIN', 'Giá trị ròng', 'Đã thu', 'Còn phải thu', 'Trạng thái', 'Ngày tạo'],
+      rows.map((r) => [r.code, r.customerName, r.phone, r.model, r.dealerCode, r.channel, r.vin || '', r.netPrice, r.paid, r.outstanding, r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH ĐƠN BÁN HÀNG & THU TIỀN (SALESORDER)',
+      ['Mã Đơn', 'Khách hàng', 'Dòng xe / VIN', 'Giá trị ròng', 'Đã thu', 'Còn nợ', 'Trạng thái'],
+      rows.map((r) => [r.code, `${r.customerName} (${r.phone})`, `${r.model}${r.vin ? ` · ${r.vin}` : ''}`, fmtMoney(r.netPrice), fmtMoney(r.paid), fmtMoney(r.outstanding), r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const openDetail = async (code: string) => {
     try {
@@ -207,8 +227,6 @@ export const OrdersPage: React.FC = () => {
           <div className="muted">Draft → Signed → Deposited → BankPending → Paid → Delivered (qua DO) → Closed | CancelRequested / ReturnRequested</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Tạo Đơn bán mới</button>
         </div>
       </div>
@@ -251,7 +269,7 @@ export const OrdersPage: React.FC = () => {
       />
 
       {detail && (
-        <div className="drawer-bg" onClick={(e) => { if (e.target === e.currentTarget) setDetail(null); }}>
+        <ModalBackdrop className="drawer-bg" onClose={() => setDetail(null)}>
           <div className="drawer">
             <div className="drawer-head">
               <h2>Chi tiết Đơn bán — {detail.code}</h2>
@@ -394,11 +412,11 @@ export const OrdersPage: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Tạo Đơn Bán hàng (SalesOrder)</h2>
@@ -429,11 +447,11 @@ export const OrdersPage: React.FC = () => {
               <button type="submit" className="btn sm">Tạo Đơn</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {vinModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setVinModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setVinModal(null)}>
           <form className="modal" style={{ width: 'min(520px, 100%)' }} onSubmit={handleAssignVin}>
             <div className="modal-head">
               <h2>Gán Số khung VIN từ Kho — {vinModal.code}</h2>
@@ -459,11 +477,11 @@ export const OrdersPage: React.FC = () => {
               <button type="submit" className="btn sm">Xác nhận Gán VIN</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {payModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setPayModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setPayModal(null)}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handlePay}>
             <div className="modal-head">
               <h2>{payModal.kind === 'Deposit' ? 'Thu tiền Đặt cọc' : 'Thu Thanh toán'} — {payModal.code}</h2>
@@ -506,11 +524,11 @@ export const OrdersPage: React.FC = () => {
               <button type="submit" className="btn success sm">Xác nhận Thu tiền</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {invModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setInvModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setInvModal(null)}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handleInvoice}>
             <div className="modal-head">
               <h2>Phát hành Hóa đơn GTGT TT78 — {invModal.code}</h2>
@@ -534,11 +552,11 @@ export const OrdersPage: React.FC = () => {
               <button type="submit" className="btn teal sm">Phát hành HĐĐT</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {cancelModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCancelModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCancelModal(null)}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handleCancel}>
             <div className="modal-head">
               <h2>
@@ -580,7 +598,7 @@ export const OrdersPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

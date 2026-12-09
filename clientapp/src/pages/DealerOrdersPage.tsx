@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { Plus } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const DealerOrdersPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -37,6 +39,24 @@ export const DealerOrdersPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Đơn Đặt hàng Đại lý B2B',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Đơn Đặt hàng Đại lý B2B',
+      ['Số Đơn ĐL', 'Mã ĐL', 'Tên Đại lý', 'Loại đơn', 'Tháng đặt', 'Chính sách', 'Tổng SL (xe)', 'Tổng giá trị (đ)', 'Trạng thái', 'Ngày lập'],
+      rows.map((r) => [r.orderNo, r.dealerCode, r.dealerName, r.orderType, r.orderMonth, r.salesPolicyCode || 'STANDARD', r.totalQuantity, r.totalAmount, r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH ĐƠN ĐẶT HÀNG ĐẠI LÝ B2B',
+      ['Số Đơn ĐL', 'Đại lý', 'Loại / Tháng', 'Chính sách', 'SL', 'Tổng giá trị', 'Trạng thái'],
+      rows.map((r) => [r.orderNo, `${r.dealerCode} - ${r.dealerName}`, `${r.orderType} · ${r.orderMonth}`, r.salesPolicyCode || 'STANDARD', r.totalQuantity, fmtMoney(r.totalAmount), r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const openDetail = async (orderNo: string) => {
     try {
@@ -157,8 +177,6 @@ export const DealerOrdersPage: React.FC = () => {
           <div className="muted">Pending → CreditHold / Approved1 → Approved2 → VinAllocated → Dispatched → Completed</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Tạo Đơn Đại lý</button>
         </div>
       </div>
@@ -199,7 +217,7 @@ export const DealerOrdersPage: React.FC = () => {
       />
 
       {detail && (
-        <div className="drawer-bg" onClick={(e) => { if (e.target === e.currentTarget) setDetail(null); }}>
+        <ModalBackdrop className="drawer-bg" onClose={() => setDetail(null)}>
           <div className="drawer">
             <div className="drawer-head">
               <h2>Chi tiết Đơn Đại lý — {detail.orderNo}</h2>
@@ -273,11 +291,11 @@ export const DealerOrdersPage: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Tạo Đơn Đặt hàng Đại lý</h2>
@@ -304,11 +322,11 @@ export const DealerOrdersPage: React.FC = () => {
               <button type="submit" className="btn sm">Gửi Đơn Đại lý</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {rejectModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setRejectModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setRejectModal(null)}>
           <form className="modal" style={{ width: 'min(440px, 100%)' }} onSubmit={handleReject}>
             <div className="modal-head">
               <h2>{rejectModal.mode === 'override' ? 'Mở khóa CreditHold' : 'Từ chối Đơn Đại lý'} — {rejectModal.orderNo}</h2>
@@ -323,7 +341,7 @@ export const DealerOrdersPage: React.FC = () => {
               <button type="submit" className={`btn sm ${rejectModal.mode === 'override' ? 'warning' : 'danger'}`}>{rejectModal.mode === 'override' ? 'Mở khóa' : 'Xác nhận Từ chối'}</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

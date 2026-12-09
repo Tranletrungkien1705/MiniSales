@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Printer, AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { apiFetch, downloadBinary, fmtM, fmtMoney, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const BiReportsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -28,6 +29,12 @@ export const BiReportsPage: React.FC = () => {
     void load('');
   }, []);
 
+  useVinaPageExport({
+    title: 'Báo cáo Quản trị Doanh thu & BI Đa chiều',
+    onExportExcel: () => downloadBinary(`/api/v1/export/sales-bi.xlsx${dealerFilter ? `?dealer=${encodeURIComponent(dealerFilter)}` : ''}`, 'minisales-bi-report.xlsx', () => openLogin()),
+    onExportPdf: () => downloadBinary(`/api/v1/export/sales-bi.pdf${dealerFilter ? `?dealer=${encodeURIComponent(dealerFilter)}` : ''}`, 'minisales-bi-report.pdf', () => openLogin()),
+  }, [dealerFilter, openLogin]);
+
   const summary = data?.summary;
   const funnel = data?.funnel;
   const stages: any[] = funnel?.stages || [];
@@ -48,20 +55,6 @@ export const BiReportsPage: React.FC = () => {
             onChange={(e) => setDealerFilter(e.target.value)}
           />
           <button type="button" className="btn sm ghost" onClick={() => load(dealerFilter)}>Áp dụng</button>
-          <button
-            type="button"
-            className="btn sm teal"
-            onClick={() => downloadBinary(`/api/v1/export/sales-bi.xlsx${dealerFilter ? `?dealer=${encodeURIComponent(dealerFilter)}` : ''}`, 'minisales-bi-report.xlsx', () => openLogin())}
-          >
-            <FileSpreadsheet size={14} /> Xuất BI Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => downloadBinary(`/api/v1/export/sales-bi.pdf${dealerFilter ? `?dealer=${encodeURIComponent(dealerFilter)}` : ''}`, 'minisales-bi-report.pdf', () => openLogin())}
-          >
-            <Printer size={14} /> In / Tải BI PDF
-          </button>
         </div>
       </div>
 

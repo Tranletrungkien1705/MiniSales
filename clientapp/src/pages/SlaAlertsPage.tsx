@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { BellRing, CheckCircle2, FileSpreadsheet, Play, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT } from '../api/client';
+import { BellRing, CheckCircle2, Play } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const SlaAlertsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -26,6 +27,24 @@ export const SlaAlertsPage: React.FC = () => {
   };
 
   useEffect(() => { void load(page, pageSize); }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Trung tâm Cảnh báo SLA Tự động',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Trung tâm Cảnh báo SLA Tự động',
+      ['Mã cảnh báo', 'Quy tắc', 'Mức độ', 'Loại chứng từ', 'Mã chứng từ', 'Tiêu đề', 'Nội dung', 'Phụ trách', 'Trạng thái', 'Thời điểm'],
+      rows.map((r) => [r.alertCode, r.ruleId, r.severity, r.entityType, r.entityCode, r.title, r.message, r.assignedTo || '', r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH CẢNH BÁO SLA TỰ ĐỘNG',
+      ['Mã SLA', 'Mức độ', 'Chứng từ', 'Nội dung cảnh báo', 'Phụ trách', 'Trạng thái'],
+      rows.map((r) => [r.alertCode, r.severity, `${r.entityType} · ${r.entityCode}`, r.title, r.assignedTo || '—', r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const runSweep = async () => {
     try {
@@ -68,8 +87,6 @@ export const SlaAlertsPage: React.FC = () => {
           <div className="muted">AUTO-01 (Hết hạn báo giá), AUTO-02 (Nhả VIN quá 72h chưa cọc), AUTO-03 (Lead 15p), AUTO-08 (Đã giao chưa xuất HĐĐT)</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm warning" onClick={runSweep}><Play size={14} /> Quét SLA Tự động</button>
         </div>
       </div>

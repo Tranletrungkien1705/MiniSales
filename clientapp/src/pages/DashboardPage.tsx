@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Car, CheckCircle2, Clock, DollarSign, FileSpreadsheet, FileText, Printer, TrendingUp, Users } from 'lucide-react';
+import { Car, CheckCircle2, Clock, DollarSign, FileText, TrendingUp, Users } from 'lucide-react';
 import { apiFetch, downloadBinary, fmtM, fmtMoney, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
-import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap';
+import { VinaPageExportProvider, VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const DashboardPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -14,6 +14,12 @@ export const DashboardPage: React.FC = () => {
   const [dealerStats, setDealerStats] = useState<any>(null);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useVinaPageExport({
+    title: 'Tổng quan Điều hành Bán hàng O2C',
+    onExportExcel: () => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin()),
+    onExportPdf: () => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin()),
+  }, [openLogin]);
 
   useEffect(() => {
     setLoading(true);
@@ -147,20 +153,6 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className="btn sm teal"
-            onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}
-          >
-            <FileSpreadsheet size={14} /> Xuất Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}
-          >
-            <Printer size={14} /> In / Tải PDF
-          </button>
           <button type="button" className="btn sm ghost" onClick={() => navigate('/reports/bi')}>
             Mở Báo cáo BI →
           </button>

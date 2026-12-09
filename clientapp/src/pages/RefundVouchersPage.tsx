@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Printer, RotateCcw } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { RotateCcw } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const RefundVouchersPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -26,6 +27,24 @@ export const RefundVouchersPage: React.FC = () => {
   };
 
   useEffect(() => { void load(page, pageSize); }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Phiếu chi Hoàn cọc & Thanh lý Hợp đồng',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Phiếu chi Hoàn cọc và Thanh lý Hợp đồng',
+      ['Số Phiếu chi', 'Mã HĐ', 'Khách hàng', 'Lý do', 'Đã nộp (đ)', 'Phạt hủy cọc (đ)', 'Hoàn trả (đ)', 'Trạng thái', 'Ngày lập'],
+      rows.map((r) => [r.voucherNo, r.orderCode, r.customerName, r.reason || '', r.paidTotal, r.forfeitFee, r.refundAmount, r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH PHIẾU CHI HOÀN CỌC & THANH LÝ HỢP ĐỒNG',
+      ['Số Phiếu chi', 'Mã HĐ', 'Khách hàng', 'Đã nộp', 'Phạt cọc', 'Hoàn trả', 'Trạng thái'],
+      rows.map((r) => [r.voucherNo, r.orderCode, r.customerName, fmtMoney(r.paidTotal), fmtMoney(r.forfeitFee), fmtMoney(r.refundAmount), r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const act = async (voucherNo: string, action: 'Approve' | 'Pay' | 'Reject') => {
     try {
@@ -63,10 +82,6 @@ export const RefundVouchersPage: React.FC = () => {
         <div>
           <h2 className="card-title"><RotateCcw size={16} style={{ verticalAlign: 'text-bottom' }} /> Phiếu chi Hoàn cọc &amp; Thanh lý Hợp đồng (Refund Vouchers)</h2>
           <div className="muted">Pending → Approved → Paid (tự chốt hủy HĐ, nhả VIN về kho &amp; đóng DO liên quan) | Rejected</div>
-        </div>
-        <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
         </div>
       </div>
 

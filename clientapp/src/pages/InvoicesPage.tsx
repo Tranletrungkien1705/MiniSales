@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { FileCode2 } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
 import { XmlTt78Modal } from '../components/XmlTt78Modal';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const InvoicesPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -34,6 +36,24 @@ export const InvoicesPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Hóa đơn Điện tử GTGT (TT78 / NĐ 70)',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Hóa đơn Điện tử GTGT TT78',
+      ['Số Hóa đơn', 'Mẫu/Ký hiệu', 'Mã Đơn', 'Khách hàng', 'MST', 'Dòng xe', 'VIN', 'Tiền hàng (đ)', 'VAT %', 'Tiền VAT (đ)', 'Tổng thanh toán (đ)', 'Mã CQT', 'Trạng thái', 'Ngày phát hành'],
+      rows.map((r) => [r.invoiceNo, `${r.templateCode}/${r.seriesCode}`, r.orderCode, r.customerName, r.taxCode || '', r.model, r.vin || '', r.subtotal, r.vatRate, r.vatAmount, r.totalAmount, r.cqtCode || '', r.status, fmtDT(r.issuedAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH HÓA ĐƠN ĐIỆN TỬ GTGT (TT78 2.1.0)',
+      ['Số HĐ', 'Mã Đơn', 'Khách hàng / MST', 'Xe', 'Tiền hàng', 'Tổng TT', 'Mã CQT / TT'],
+      rows.map((r) => [r.invoiceNo, r.orderCode, `${r.customerName} (${r.taxCode || '—'})`, r.model, fmtMoney(r.subtotal), fmtMoney(r.totalAmount), `${r.status}${r.cqtCode ? ` · ${r.cqtCode}` : ''}`]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const handleCancel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,14 +127,6 @@ export const InvoicesPage: React.FC = () => {
           <h2 className="card-title">Hóa đơn Điện tử GTGT (Chuẩn TT78 2.1.0, NĐ 70/2025 &amp; Hilo CQT)</h2>
           <div className="muted">Thuế suất 0%/5%/8%/10%/KCT, Điều chỉnh / Thay thế / Hủy kèm Biên bản điện tử, kiểm định 12 tiêu chí XML</div>
         </div>
-        <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}>
-            <FileSpreadsheet size={14} /> Xuất Excel (.xlsx)
-          </button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}>
-            <Printer size={14} /> In / Tải PDF
-          </button>
-        </div>
       </div>
 
       <div className="filter-bar">
@@ -150,7 +162,7 @@ export const InvoicesPage: React.FC = () => {
       <XmlTt78Modal invoiceNo={xmlInv} onClose={() => setXmlInv(null)} onUpdated={() => void load(page, pageSize)} />
 
       {cancelModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCancelModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCancelModal(null)}>
           <form className="modal" style={{ width: 'min(440px, 100%)' }} onSubmit={handleCancel}>
             <div className="modal-head">
               <h2>Hủy Hóa đơn GTGT — {cancelModal.invoiceNo}</h2>
@@ -165,10 +177,10 @@ export const InvoicesPage: React.FC = () => {
               <button type="submit" className="btn danger sm">Xác nhận Hủy</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
       {nd70Modal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setNd70Modal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setNd70Modal(null)}>
           <form className="modal" style={{ width: 'min(520px, 100%)' }} onSubmit={handleNd70}>
             <div className="modal-head">
               <h2>Nghiệp vụ Hóa đơn NĐ 70/2025 — {nd70Modal.invoiceNo}</h2>
@@ -194,7 +206,7 @@ export const InvoicesPage: React.FC = () => {
               <button type="submit" className="btn warning sm">Thực hiện NĐ 70</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

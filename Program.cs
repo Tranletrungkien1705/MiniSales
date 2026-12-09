@@ -11,6 +11,7 @@ using MiniSales.Models;
 using MiniSales.Services;
 using Serilog;
 using VinaCore.Core;
+using VinaCore.Core.Auth;
 using VinaCore.Core.Copilot;
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
@@ -134,96 +135,11 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
-app.MapPost("/api/auth/login", async (LoginDto dto, HttpContext ctx, IHttpClientFactory httpFactory) =>
+app.MapVinaSsoAuthEndpoints(o =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.Password))
-        return Results.BadRequest(new { error = "Vui lòng nhập đầy đủ email và mật khẩu." });
-
-    var email = dto.Email.Trim();
-    var tokenUrl = $"{ssoAuthority.TrimEnd('/')}/oauth/token";
-    HttpResponseMessage? resp = null;
-    string body = "";
-    Exception? lastEx = null;
-
-    for (var attempt = 0; attempt < 2; attempt++)
-    {
-        try
-        {
-            var client = httpFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(35);
-            using var form = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["grant_type"] = "password",
-                ["username"] = email,
-                ["password"] = dto.Password,
-                ["client_id"] = "fleet-service",
-                ["client_secret"] = ssoClientSecret,
-                ["scope"] = "openid profile email roles api"
-            });
-            resp = await client.PostAsync(tokenUrl, form, ctx.RequestAborted);
-            body = await resp.Content.ReadAsStringAsync(ctx.RequestAborted);
-            if ((int)resp.StatusCode < 500) break;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            lastEx = ex;
-        }
-        if (attempt == 0) await Task.Delay(2000, ctx.RequestAborted);
-    }
-
-    if (resp is null)
-        return Results.Json(new { error = $"Không kết nối được máy chủ xác thực SSO: {lastEx?.Message}" }, statusCode: 502);
-
-    if (!resp.IsSuccessStatusCode)
-        return Results.Json(new { error = "Sai email hoặc mật khẩu." }, statusCode: 401);
-
-    string? accessToken = null;
-    try
-    {
-        using var doc = JsonDocument.Parse(body);
-        if (doc.RootElement.TryGetProperty("access_token", out var tokEl))
-            accessToken = tokEl.GetString();
-    }
-    catch { }
-
-    if (string.IsNullOrWhiteSpace(accessToken))
-        return Results.Json(new { error = "Sai email hoặc mật khẩu." }, statusCode: 401);
-
-    ctx.Response.Cookies.Append("vc_access_token", accessToken, new CookieOptions
-    {
-        HttpOnly = true,
-        SameSite = SameSiteMode.Lax,
-        Secure = ctx.Request.IsHttps,
-        Expires = DateTimeOffset.UtcNow.AddHours(8),
-        Path = "/"
-    });
-
-    return Results.Ok(new { access_token = accessToken, token_type = "Bearer", email });
-}).AllowAnonymous();
-
-app.MapPost("/api/auth/logout", (HttpContext ctx) =>
-{
-    ctx.Response.Cookies.Delete("vc_access_token", new CookieOptions
-    {
-        HttpOnly = true,
-        SameSite = SameSiteMode.Lax,
-        Secure = ctx.Request.IsHttps,
-        Path = "/"
-    });
-    return Results.Ok(new { ok = true });
-}).AllowAnonymous();
-
-app.MapGet("/api/auth/session", (ClaimsPrincipal u) =>
-{
-    var auth = u.Identity?.IsAuthenticated == true;
-    return Results.Ok(new
-    {
-        authenticated = auth,
-        name = auth ? (u.Identity?.Name ?? u.FindFirst("name")?.Value ?? u.FindFirst("email")?.Value) : null,
-        email = auth ? u.FindFirst("email")?.Value : null,
-        roles = auth ? u.FindAll("role").Select(c => c.Value).ToArray() : Array.Empty<string>()
-    });
-}).AllowAnonymous();
+    o.Authority = ssoAuthority;
+    o.LegacyPasswordClientSecret = ssoClientSecret;
+});
 
 app.Use(async (ctx, next) =>
 {
@@ -800,6 +716,18 @@ app.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportS
         : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
 }).RequireAuthorization();
 
+app.MapPost("/api/v1/export/table.xlsx", (ExportTableRequest req, IExportService exportSvc) =>
+{
+    if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
+    return Results.File(exportSvc.ExportTableExcel(req), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "minisales-du-lieu.xlsx");
+}).RequireAuthorization();
+
+app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService exportSvc) =>
+{
+    if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
+    return Results.File(exportSvc.ExportTablePdf(req), "application/pdf", "minisales-du-lieu.pdf");
+}).RequireAuthorization();
+
 app.UseVinaCorePlatform();
 
 app.MapFallbackToFile("index.html");
@@ -808,7 +736,6 @@ app.Run();
 
 public partial class Program { }
 
-record LoginDto(string? Email, string? Password);
 record RegisterOrgDto(string Name);
 record ConvertLeadDto(decimal ListPrice, decimal Discount);
 record NoteActionDto(string? Note);

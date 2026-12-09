@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Landmark, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT, fmtMoney } from '../api/client';
+import { Landmark, Plus } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const BankLoansPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -32,6 +34,24 @@ export const BankLoansPage: React.FC = () => {
   };
 
   useEffect(() => { void load(page, pageSize); }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Hồ sơ Vay & Bảo lãnh Ngân hàng',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Hồ sơ Vay và Bảo lãnh Ngân hàng',
+      ['Mã Hồ sơ', 'Mã HĐ', 'Khách hàng', 'SĐT', 'Ngân hàng', 'LTV %', 'Kỳ hạn (tháng)', 'Lãi suất %', 'Số tiền vay (đ)', 'Thư bảo lãnh', 'Trạng thái', 'Ngày nộp'],
+      rows.map((r) => [r.loanNo, r.orderCode, r.customerName, r.phone, r.bankName, r.ltvPercent, r.tenorMonths, r.interestRate, r.loanAmount, r.guaranteeNo || '', r.status, fmtDT(r.submittedAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH HỒ SƠ VAY & BẢO LÃNH NGÂN HÀNG',
+      ['Mã HS', 'Mã HĐ', 'Khách hàng', 'Ngân hàng', 'Số tiền vay', 'Thư bảo lãnh', 'Trạng thái'],
+      rows.map((r) => [r.loanNo, r.orderCode, r.customerName, r.bankName, fmtMoney(r.loanAmount), r.guaranteeNo || '—', r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,8 +115,6 @@ export const BankLoansPage: React.FC = () => {
           <div className="muted">Submitted → Appraised → GuaranteeIssued (mở khóa DO xuất xe) → Disbursed (tự ghi nhận phiếu thu) | Rejected</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Nộp Hồ sơ Vay</button>
         </div>
       </div>
@@ -120,7 +138,7 @@ export const BankLoansPage: React.FC = () => {
       <DataGrid rows={rows} columns={cols} page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }} rowKey={(r) => r.loanNo} />
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head"><h2>Tạo Hồ sơ Vay Ngân hàng</h2><button type="button" className="btn xs gray" onClick={() => setCreateOpen(false)}>Đóng</button></div>
             <div className="modal-body form-grid">
@@ -142,11 +160,11 @@ export const BankLoansPage: React.FC = () => {
             </div>
             <div className="modal-foot"><button type="button" className="btn ghost sm" onClick={() => setCreateOpen(false)}>Hủy</button><button type="submit" className="btn sm">Nộp Hồ sơ</button></div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {actModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setActModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setActModal(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onSubmit={handleTransition}>
             <div className="modal-head"><h2>Cập nhật Tín dụng — {actModal.loanNo} ({actModal.status})</h2><button type="button" className="btn xs gray" onClick={() => setActModal(null)}>Đóng</button></div>
             <div className="modal-body">
@@ -158,7 +176,7 @@ export const BankLoansPage: React.FC = () => {
             </div>
             <div className="modal-foot"><button type="button" className="btn ghost sm" onClick={() => setActModal(null)}>Hủy</button><button type="submit" className="btn sm">Xác nhận</button></div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

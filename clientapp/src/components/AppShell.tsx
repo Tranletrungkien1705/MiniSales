@@ -30,10 +30,9 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
-import { downloadBinary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { LoginModal } from './LoginModal';
-import { VinaConsentCheckbox, submitVinaConsent } from '../vinacore-ui/components/VinaConsentCheckbox';
+import { ModalBackdrop } from './BackdropModal';
+import { useVinaPageExportContext } from '../vinacore-ui/index.js';
 
 interface NavItem {
   path: string;
@@ -81,25 +80,17 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/masters/invoice-series', label: 'Dải số HĐĐT TT78', group: TIER_4, icon: <Receipt size={15} /> },
 ];
 
-const TOP_GROUPS = [
-  { label: '1. Đầu vào (B1–B2)', path: '/' },
-  { label: '2. Duyệt & VIN (B3–B5)', path: '/approvals' },
-  { label: '3. Tài chính & P&L (B6–B7)', path: '/delivery-orders' },
-  { label: '4. Master Data (13)', path: '/masters/models' },
-];
-
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, loadingSession, openLogin, logout, flash, clearFlash, showFlash } = useAuth();
+  const { session, loadingSession, startSsoLogin, logout, flash, clearFlash, showFlash } = useAuth();
+  const { exportConfig } = useVinaPageExportContext();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
   const [masterExpanded, setMasterExpanded] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
-  const [consentOpen, setConsentOpen] = useState(false);
-  const [cTier1, setCTier1] = useState(true);
-  const [cTier2, setCTier2] = useState(true);
-  const [cBusy, setCBusy] = useState(false);
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'xlsx' | 'pdf' | ''>('');
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -140,6 +131,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         setCmdQuery('');
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
+        setSessionModalOpen(false);
         setMobileOpen(false);
       }
     };
@@ -147,16 +139,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const handleExport = async (type: 'xlsx' | 'pdf') => {
+  const handleScreenExport = async (kind: 'xlsx' | 'pdf') => {
+    if (exportBusy) return;
+    const fn = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf;
+    if (!fn) {
+      showFlash(false, `Màn hình "${currentItem.label}" đang tải dữ liệu để xuất ${kind.toUpperCase()}. Vui lòng thử lại sau giây lát.`);
+      return;
+    }
+    setExportBusy(kind);
     try {
-      const url = type === 'xlsx' ? '/api/v1/export/sales.xlsx' : '/api/v1/export/sales.pdf';
-      const fallback = type === 'xlsx' ? 'minisales-bao-cao-ban-hang.xlsx' : 'minisales-bao-cao-ban-hang.pdf';
-      await downloadBinary(url, fallback, () => openLogin('Vui lòng đăng nhập để xuất báo cáo.'));
-      showFlash(true, `Đã tải xuống ${fallback}`);
+      await fn();
+      showFlash(true, `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'} cho màn hình: ${exportConfig?.title || currentItem.label}.`);
     } catch (e: any) {
-      showFlash(false, e.message);
+      showFlash(false, e?.message || 'Xuất tệp thất bại.');
+    } finally {
+      setExportBusy('');
     }
   };
+
+  const ssoPortalUrl = session?.ssoPortalUrl || 'https://minisso.onrender.com/portal';
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
 
   return (
     <div className="vc-shell">
@@ -179,55 +181,52 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         </div>
 
-        <nav className="vc-top-tabs">
-          {TOP_GROUPS.map((g) => (
-            <NavLink
-              key={g.path}
-              to={g.path}
-              className={() =>
-                `vc-top-tab ${
-                  (g.path === '/' && ['/', '/leads', '/quotations'].includes(location.pathname)) ||
-                  (g.path === '/approvals' && ['/approvals', '/contracts', '/orders', '/vin-allocation', '/refunds'].includes(location.pathname)) ||
-                  (g.path === '/delivery-orders' && ['/delivery-orders', '/dealer-orders', '/bank-loans', '/invoices', '/reports/bi', '/sla-alerts', '/audit'].includes(location.pathname)) ||
-                  (g.path === '/masters/models' && location.pathname.startsWith('/masters'))
-                    ? 'active'
-                    : ''
-                }`
-              }
-            >
-              {g.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="vc-top-context">
+          <span className="vc-top-crumb-group">{currentItem.group}</span>
+          <span className="vc-top-crumb-sep">/</span>
+          <strong className="vc-top-crumb-label">{currentItem.label}</strong>
+        </div>
 
         <div className="vc-top-right">
-          <button type="button" className="vc-top-btn accent" onClick={() => handleExport('xlsx')}>
-            <FileSpreadsheet size={14} /> Xuất Excel (.xlsx)
-          </button>
-          <button type="button" className="vc-top-btn accent" onClick={() => handleExport('pdf')}>
-            <Printer size={14} /> In / Tải PDF
-          </button>
+          {session.authenticated && (
+            <>
+              <button
+                type="button"
+                className="vc-top-btn accent"
+                disabled={!!exportBusy || !exportConfig?.onExportExcel}
+                onClick={() => void handleScreenExport('xlsx')}
+                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || currentItem.label}`}
+              >
+                <FileSpreadsheet size={14} />
+                <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+              </button>
+              <button
+                type="button"
+                className="vc-top-btn accent"
+                disabled={!!exportBusy || !exportConfig?.onExportPdf}
+                onClick={() => void handleScreenExport('pdf')}
+                title={`In / Tải PDF · ${exportConfig?.title || currentItem.label}`}
+              >
+                <Printer size={14} />
+                <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
+              </button>
+            </>
+          )}
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQuery(''); }}>
             <Search size={13} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
           </button>
-          <a className="vc-top-btn vc-hide-sm" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">
-            Portal ↗
-          </a>
-          <button type="button" className="vc-top-btn vc-hide-sm" onClick={() => setConsentOpen(true)}>
-            NĐ 13/2023
+          <button
+            type="button"
+            className="vc-top-btn"
+            onClick={() => (session.authenticated ? setSessionModalOpen(true) : startSsoLogin())}
+          >
+            {session.authenticated
+              ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
+              : 'Đăng nhập MiniSSO'}
           </button>
-          {session.authenticated ? (
-            <>
-              <span className="vc-top-btn vc-hide-sm" title={session.email || ''}>
-                {session.name || session.email || 'Admin'}
-              </span>
-              <button type="button" className="vc-top-btn" onClick={logout}>
-                Đăng xuất
-              </button>
-            </>
-          ) : (
-            <button type="button" className="vc-top-btn" onClick={() => openLogin()}>
-              Đăng nhập
+          {session.authenticated && (
+            <button type="button" className="vc-top-btn" onClick={logout}>
+              Đăng xuất
             </button>
           )}
         </div>
@@ -290,6 +289,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       end={item.path === '/'}
                       className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
                       title={item.label}
+                      onClick={() => setMobileOpen(false)}
                     >
                       {item.icon}
                       <span>{item.label}</span>
@@ -301,7 +301,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
 
           <div className="vc-sidebar-foot">
-            <span>Showroom VN001</span>
+            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
+              ← Cổng 39 App
+            </a>
             <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
               API Docs
             </a>
@@ -316,12 +318,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <strong>{currentItem.label}</strong>
             </div>
             <div className="row">
-              <button type="button" className="btn xs ghost" onClick={() => navigate('/reports/bi')}>
-                <DollarSign size={13} /> Báo cáo BI &amp; Doanh thu
-              </button>
-              <button type="button" className="btn xs ghost" onClick={() => navigate('/invoices')}>
-                <Receipt size={13} /> XML TT78 / Hilo
-              </button>
+              {session.authenticated ? (
+                <>
+                  <button type="button" className="btn xs ghost" onClick={() => navigate('/reports/bi')}>
+                    <DollarSign size={13} /> Báo cáo BI &amp; Doanh thu
+                  </button>
+                  <button type="button" className="btn xs ghost" onClick={() => navigate('/invoices')}>
+                    <Receipt size={13} /> XML TT78 / Hilo
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn sm" onClick={startSsoLogin}>
+                  Đăng nhập MiniSSO
+                </button>
+              )}
             </div>
           </div>
 
@@ -336,17 +346,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             )}
 
             {loadingSession ? (
-              <div className="card muted">Đang kiểm tra phiên đăng nhập...</div>
+              <div className="card muted">Đang đồng bộ phiên định danh tập trung MiniSSO...</div>
             ) : !session.authenticated ? (
               <div className="card auth-gate">
                 <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>MS</div>
-                <h2 style={{ margin: '0 0 8px' }}>MiniSales Enterprise Workspace</h2>
-                <p className="muted" style={{ margin: '0 0 18px' }}>
-                  Vui lòng đăng nhập tài khoản doanh nghiệp qua MiniSSO để truy cập Lead-to-Cash, Danh mục Master Data, Kho VIN và Báo cáo BI.
+                <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
+                  MiniSales — Lead-to-Cash &amp; Phân phối Đại lý Ô tô
+                </h2>
+                <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
+                  Hệ thống sử dụng <strong>MiniSSO Tập trung</strong> để quản trị Tài khoản &amp; Tổ chức dùng chung cho toàn bộ hệ sinh thái VinaCore. Nếu bạn đã đăng nhập trên MiniSSO, hệ thống sẽ tự động kết nối trong 1 lần bấm.
                 </p>
-                <button type="button" className="btn" onClick={() => openLogin()}>
-                  Đăng nhập MiniSSO (admin@minisso.dev)
-                </button>
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
+                    Đăng nhập tập trung qua MiniSSO
+                  </button>
+                  <a
+                    href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+                    className="btn ghost"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Đăng ký tài khoản mới (Lần đầu)
+                  </a>
+                </div>
+                <div style={{ marginTop: 14, fontSize: 12.5 }}>
+                  <a href={ssoPortalUrl} className="muted" style={{ textDecoration: 'underline' }}>
+                    ← Quay lại Cổng 39 Ứng dụng VinaCore
+                  </a>
+                </div>
               </div>
             ) : (
               children
@@ -355,65 +381,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </main>
       </div>
 
-      <LoginModal />
-
-      {consentOpen && (
-        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setConsentOpen(false)}>
-          <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 16 }}>Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP</h3>
-              <button type="button" className="vc-btn" onClick={() => setConsentOpen(false)}>Đóng</button>
-            </div>
-            <VinaConsentCheckbox
-              consentProfileAndLogin={cTier1}
-              consentPreferencesAndAiHistory={cTier2}
-              onChangeTier1={setCTier1}
-              onChangeTier2={setCTier2}
-              disabled={cBusy}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-              <a
-                className="vc-btn"
-                href={`/api/v1/consent/export?download=1&email=${encodeURIComponent(session.email || 'admin@minisso.dev')}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Tải bản sao JSON
-              </a>
-              <button
-                type="button"
-                className="vc-btn vc-btn-primary"
-                disabled={cBusy || !cTier1}
-                onClick={async () => {
-                  setCBusy(true);
-                  try {
-                    await submitVinaConsent('', {
-                      email: session.email || 'admin@minisso.dev',
-                      fullName: session.name || 'Người dùng MiniSales',
-                      role: session.roles?.[0] || 'TVBH',
-                      systemCode: 'MiniSales',
-                      consentProfileAndLogin: cTier1,
-                      consentPreferencesAndAiHistory: cTier2,
-                    });
-                    showFlash(true, 'Đã lưu đồng thuận NĐ 13/2023.');
-                    setConsentOpen(false);
-                  } catch (ex: any) {
-                    showFlash(false, ex.message || 'Lỗi lưu đồng thuận.');
-                  } finally {
-                    setCBusy(false);
-                  }
-                }}
-              >
-                {cBusy ? 'Đang lưu...' : 'Lưu đồng thuận'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {cmdOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCmdOpen(false); }}>
-          <div className="modal" style={{ width: 'min(520px, 100%)' }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCmdOpen(false)}>
+          <div className="modal" style={{ width: 'min(520px, 100%)' }} role="dialog" aria-modal="true">
             <input
               autoFocus
               className="cmd-input"
@@ -438,7 +408,62 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               ))}
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
+      )}
+
+      {sessionModalOpen && (
+        <ModalBackdrop className="modal-bg" onClose={() => setSessionModalOpen(false)}>
+          <div className="modal" style={{ width: 'min(480px, 100%)' }} role="dialog" aria-modal="true">
+            <div className="modal-head">
+              <h2>Tài khoản &amp; Tổ chức (MiniSSO Tập trung)</h2>
+              <button type="button" className="btn xs gray" onClick={() => setSessionModalOpen(false)}>Đóng</button>
+            </div>
+            <div className="modal-body">
+              <div className="dl">
+                <div className="dl-item">
+                  <span className="k">Tổ chức (Tenant)</span>
+                  <span className="v"><b>{session?.tenant || 'VinaCore'}</b></span>
+                </div>
+                <div className="dl-item">
+                  <span className="k">Người dùng</span>
+                  <span className="v">{session?.name || '—'}</span>
+                </div>
+                <div className="dl-item">
+                  <span className="k">Email</span>
+                  <span className="v">{session?.email || '—'}</span>
+                </div>
+                <div className="dl-item">
+                  <span className="k">Vai trò</span>
+                  <span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span>
+                </div>
+              </div>
+            </div>
+            <div className="modal-foot" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => {
+                  setSessionModalOpen(false);
+                  void logout();
+                }}
+              >
+                Đăng xuất SSO
+              </button>
+              <a
+                href={`${ssoAuthority}/privacy-consent`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn ghost sm"
+                style={{ textDecoration: 'none' }}
+              >
+                Quản trị tài khoản &amp; NĐ 13
+              </a>
+              <button type="button" className="btn sm" onClick={() => setSessionModalOpen(false)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </ModalBackdrop>
       )}
     </div>
   );

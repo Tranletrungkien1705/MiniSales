@@ -116,8 +116,14 @@ public sealed class PdfLayoutWriter : IDisposable
         lock (FontLock)
         {
             if (_fontResolverInitialized) return;
-            if (GlobalFontSettings.FontResolver is not MiniSalesFontResolver)
+            try
+            {
                 GlobalFontSettings.FontResolver = new MiniSalesFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // Font resolver already initialized by host/VinaCore.Core
+            }
             _fontResolverInitialized = true;
         }
     }

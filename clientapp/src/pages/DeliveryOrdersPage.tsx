@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT } from '../api/client';
+import { Plus } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const DeliveryOrdersPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -36,6 +38,24 @@ export const DeliveryOrdersPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Lệnh Xuất kho & Bàn giao Xe (DO)',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Lệnh Xuất kho và Bàn giao Xe (DO)',
+      ['Số Lệnh DO', 'Mã HĐ', 'Khách hàng', 'Người nhận', 'SĐT nhận', 'Dòng xe', 'VIN', 'Vận chuyển', 'Biển số', 'Đạt PDI', 'Trạng thái', 'Ngày lập'],
+      rows.map((r) => [r.deliveryOrderNo, r.orderCode, r.customerName, r.recipientName, r.recipientPhone, r.model, r.vin || '', r.transporterName || '', r.plateNo || '', r.pdiPassed ? 'Đạt PDI' : 'Lỗi PDI', r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH LỆNH XUẤT KHO & BÀN GIAO XE (DO)',
+      ['Số DO', 'Mã HĐ', 'Khách hàng', 'Xe / VIN', 'Vận chuyển', 'PDI', 'Trạng thái'],
+      rows.map((r) => [r.deliveryOrderNo, r.orderCode, `${r.customerName} (${r.recipientPhone})`, `${r.model}${r.vin ? ` · ${r.vin}` : ''}`, r.transporterName || '—', r.pdiPassed ? 'Đạt' : 'Lỗi', r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,8 +159,6 @@ export const DeliveryOrdersPage: React.FC = () => {
           <div className="muted">Pending → Approved → InTransit → Delivered | DeliveryFailed → Rescheduled (yêu cầu PDI Passed &amp; Đủ tiền/Bảo lãnh NH)</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> Lập Lệnh giao xe (DO)</button>
         </div>
       </div>
@@ -178,7 +196,7 @@ export const DeliveryOrdersPage: React.FC = () => {
       />
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Lập Lệnh Giao xe (DO)</h2>
@@ -197,11 +215,11 @@ export const DeliveryOrdersPage: React.FC = () => {
               <button type="submit" className="btn sm">Lập DO</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {completeModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCompleteModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCompleteModal(null)}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handleComplete}>
             <div className="modal-head">
               <h2>Xác nhận Biên bản Bàn giao — {completeModal.doNo}</h2>
@@ -217,11 +235,11 @@ export const DeliveryOrdersPage: React.FC = () => {
               <button type="submit" className="btn success sm">Hoàn tất Bàn giao</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {cancelModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCancelModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCancelModal(null)}>
           <form className="modal" style={{ width: 'min(440px, 100%)' }} onSubmit={handleCancel}>
             <div className="modal-head">
               <h2>Hủy Lệnh Giao xe — {cancelModal.doNo}</h2>
@@ -236,7 +254,7 @@ export const DeliveryOrdersPage: React.FC = () => {
               <button type="submit" className="btn danger sm">Xác nhận Hủy</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

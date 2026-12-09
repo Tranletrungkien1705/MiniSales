@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { ModalBackdrop } from './BackdropModal';
 
 interface XmlTt78ModalProps {
   invoiceNo: string | null;
@@ -53,7 +54,7 @@ export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose, 
   };
 
   return (
-    <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <ModalBackdrop className="modal-bg" onClose={onClose}>
       <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(820px, 100%)' }}>
         <div className="modal-head">
           <h2>Kiểm định Hóa đơn Điện tử TT78 2.1.0 — {invoiceNo}</h2>
@@ -101,6 +102,6 @@ export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose, 
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 };

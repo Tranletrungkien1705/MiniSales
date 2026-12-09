@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Edit2, FileSpreadsheet, Plus, Printer, Trash2 } from 'lucide-react';
+import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, downloadBinary, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export type MasterResource =
   | 'customers'
@@ -480,6 +482,12 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
 
   const expQs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
 
+  useVinaPageExport({
+    title: cfg.title,
+    onExportExcel: () => downloadBinary(`/api/v1/masters/${resource}/export.xlsx${expQs}`, `minisales-master-${resource}.xlsx`, () => openLogin()),
+    onExportPdf: () => downloadBinary(`/api/v1/masters/${resource}/export.pdf${expQs}`, `minisales-master-${resource}.pdf`, () => openLogin()),
+  }, [resource, expQs, cfg.title, openLogin]);
+
   return (
     <div className="card">
       <div className="card-header">
@@ -488,20 +496,6 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
           <div className="muted">{cfg.subtitle}</div>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className="btn sm teal"
-            onClick={() => downloadBinary(`/api/v1/masters/${resource}/export.xlsx${expQs}`, `minisales-master-${resource}.xlsx`, () => openLogin())}
-          >
-            <FileSpreadsheet size={14} /> Xuất Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            className="btn sm ghost"
-            onClick={() => downloadBinary(`/api/v1/masters/${resource}/export.pdf${expQs}`, `minisales-master-${resource}.pdf`, () => openLogin())}
-          >
-            <Printer size={14} /> In / Tải PDF
-          </button>
           <button type="button" className="btn sm" onClick={openCreate}>
             <Plus size={14} /> Thêm mới
           </button>
@@ -528,7 +522,7 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
       />
 
       {modalOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setModalOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setModalOpen(false)}>
           <form className="modal" style={{ width: 'min(760px, 100%)' }} onSubmit={handleSave}>
             <div className="modal-head">
               <h2>{editId !== null ? 'Chỉnh sửa Danh mục' : 'Thêm mới Danh mục'}</h2>
@@ -570,7 +564,7 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
               <button type="submit" className="btn sm">Lưu dữ liệu</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

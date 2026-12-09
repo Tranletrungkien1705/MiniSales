@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, KeyRound, ShieldCheck, Truck, XCircle } from 'lucide-react';
-import { apiFetch, fmtDT, fmtMoney } from '../api/client';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const VinAllocationPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -52,6 +53,24 @@ export const VinAllocationPage: React.FC = () => {
     }
     return true;
   });
+
+  useVinaPageExport({
+    title: 'Phân bổ Số khung VIN & Kiểm định PDI',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Kho Số khung VIN và Kiểm định PDI',
+      ['Số khung VIN', 'Số máy', 'Dòng xe', 'Màu sắc', 'Kho bãi', 'Năm SX', 'Trạng thái', 'PDI', 'Đơn giữ chỗ', 'Giá vốn'],
+      filteredVins.map((v) => [v.vin, v.engineNo || '', v.modelName, v.colorName, v.warehouseName, v.manufactureYear || 2026, v.unitStatus, v.pdiStatus, v.reservedOrderCode || '', v.costPrice || 0]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH PHÂN BỔ SỐ KHUNG (VIN) & KIỂM ĐỊNH PDI',
+      ['Số khung VIN', 'Dòng xe', 'Màu', 'Kho bãi', 'Trạng thái', 'PDI', 'Đơn giữ'],
+      filteredVins.map((v) => [v.vin, v.modelName, v.colorName, v.warehouseName, v.unitStatus, v.pdiStatus, v.reservedOrderCode || '—']),
+      () => openLogin()
+    ),
+  }, [filteredVins, openLogin]);
 
   const handleAssignVin = async (vinCode: string) => {
     if (!selectedOrderCode) {

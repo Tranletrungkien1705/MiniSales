@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -189,5 +191,40 @@ public class ExportEndpointTests : IClassFixture<ExportWebApplicationFactory>
         var bytes = await resp.Content.ReadAsByteArrayAsync();
         Assert.True(bytes.Length > 1000);
         Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
+    }
+
+    [Fact]
+    public async Task ExportTable_ExcelAndPdf_ReturnValidFiles_AndSsoEndpointsWork()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var req = new
+        {
+            title = "Báo giá Bán xe",
+            columns = new[] { "Số BG", "Khách hàng", "Giá trị" },
+            rows = new object[][] { ["BG001", "Nguyễn Văn An", 939000000] }
+        };
+
+        var xlsxResp = await client.PostAsJsonAsync("/api/v1/export/table.xlsx", req);
+        Assert.Equal(HttpStatusCode.OK, xlsxResp.StatusCode);
+        var xlsxBytes = await xlsxResp.Content.ReadAsByteArrayAsync();
+        Assert.Equal((byte)'P', xlsxBytes[0]);
+        Assert.Equal((byte)'K', xlsxBytes[1]);
+
+        var pdfResp = await client.PostAsJsonAsync("/api/v1/export/table.pdf", req);
+        Assert.Equal(HttpStatusCode.OK, pdfResp.StatusCode);
+        var pdfBytes = await pdfResp.Content.ReadAsByteArrayAsync();
+        Assert.Equal("%PDF-", Encoding.ASCII.GetString(pdfBytes, 0, 5));
+
+        using var anon = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var ssoLogin = await anon.GetAsync("/api/auth/sso/login?returnTo=/orders");
+        Assert.Equal(HttpStatusCode.Redirect, ssoLogin.StatusCode);
+        Assert.Contains("client_id=vinacore-fleet-sso", ssoLogin.Headers.Location?.ToString() ?? "");
+
+        var sess = await anon.GetFromJsonAsync<JsonElement>("/api/auth/session");
+        Assert.False(sess.GetProperty("authenticated").GetBoolean());
+        Assert.Equal("/api/auth/sso/login", sess.GetProperty("ssoLoginUrl").GetString());
+
+        var emptyLogin = await anon.PostAsJsonAsync("/api/auth/login", new { email = "", password = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, emptyLogin.StatusCode);
     }
 }

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Calculator, FileSpreadsheet, Plus, Printer, Trash2 } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDate, fmtMoney } from '../api/client';
+import { AlertTriangle, Calculator, Plus, Trash2 } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDate, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 interface QuoteLine {
   model: string;
@@ -108,6 +110,64 @@ export const QuotationsPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: subView === 'estimator' ? 'Dự toán Lăn bánh & Trả góp Xe' : 'Báo giá Bán xe Đa dòng',
+    onExportExcel: () => {
+      if (subView === 'estimator') {
+        return exportCurrentTable(
+          'xlsx',
+          'Dự toán Lăn bánh và Trả góp Xe',
+          ['Hạng mục', 'Thông số', 'Số tiền (VNĐ)'],
+          [
+            ['Dòng xe', `${est.modelName} (${est.specCode})`, est.listPrice],
+            ['Giảm giá / Ưu đãi', est.province, -est.discount],
+            ['Lệ phí trước bạ', `${Math.round(estLptbRate * 100)}%`, estLptb],
+            ['Phí biển số', est.province, estPlateFee],
+            ['Phí cố định & Bảo hiểm', 'Đăng kiểm + Đường bộ + BH', estFixedFees],
+            ['Phụ kiện lắp thêm', '', est.accessories],
+            ['Tổng chi phí lăn bánh', `${est.downPct}% trả trước`, estTotalRolling],
+            ['Số tiền vay ngân hàng', `${est.termMonths} tháng · ${est.ratePct}%/năm`, estLoanAmt],
+            ['Trả góp hàng tháng ước tính', '', estMonthlyPay],
+          ],
+          () => openLogin()
+        );
+      }
+      return exportCurrentTable(
+        'xlsx',
+        'Danh sách Báo giá Bán xe',
+        ['Số Báo giá', 'Khách hàng', 'SĐT', 'Dòng xe', 'Đại lý', 'Giá niêm yết', 'Chiết khấu %', 'Giá chào bán', 'Trạng thái', 'Hiệu lực đến'],
+        rows.map((r) => [r.quoteNo, r.customerName, r.phone, r.model, r.dealerCode, r.listPrice, r.discountPercent, r.totalPrice, r.status, fmtDate(r.validUntil)]),
+        () => openLogin()
+      );
+    },
+    onExportPdf: () => {
+      if (subView === 'estimator') {
+        return exportCurrentTable(
+          'pdf',
+          'DỰ TOÁN CHI PHÍ LĂN BÁNH & TRẢ GÓP XE',
+          ['Hạng mục', 'Chi tiết', 'Số tiền'],
+          [
+            ['Dòng xe', `${est.modelName} (${est.specCode})`, fmtMoney(est.listPrice)],
+            ['Giảm giá ưu đãi', est.province, fmtMoney(-est.discount)],
+            ['Lệ phí trước bạ', `${Math.round(estLptbRate * 100)}%`, fmtMoney(estLptb)],
+            ['Phí cấp biển số', est.province, fmtMoney(estPlateFee)],
+            ['Đăng kiểm, đường bộ, BH', '', fmtMoney(estFixedFees)],
+            ['Tổng lăn bánh', `Trả trước ${est.downPct}%`, fmtMoney(estTotalRolling)],
+            ['Khoản vay & Góp/tháng', `${est.termMonths}th · ${est.ratePct}%`, `${fmtMoney(estLoanAmt)} (${fmtMoney(estMonthlyPay)}/th)`],
+          ],
+          () => openLogin()
+        );
+      }
+      return exportCurrentTable(
+        'pdf',
+        'DANH SÁCH BÁO GIÁ BÁN XE Ô TÔ',
+        ['Số BG', 'Khách hàng', 'Dòng xe', 'Niêm yết', 'CK %', 'Giá chào bán', 'Trạng thái'],
+        rows.map((r) => [r.quoteNo, `${r.customerName} (${r.phone})`, r.model, fmtMoney(r.listPrice), `${r.discountPercent}%`, fmtMoney(r.totalPrice), r.status]),
+        () => openLogin()
+      );
+    },
+  }, [rows, subView, est, estLptb, estPlateFee, estFixedFees, estTotalRolling, estLoanAmt, estMonthlyPay, openLogin]);
 
   const totalGross = lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
   const totalDisc = lines.reduce((s, l) => s + l.discountAmount + l.promoAmount, 0);
@@ -253,8 +313,6 @@ export const QuotationsPage: React.FC = () => {
           <button type="button" className={`btn sm ${subView === 'estimator' ? '' : 'ghost'}`} onClick={() => setSubView('estimator')}>
             <Calculator size={14} /> Dự toán Lăn bánh &amp; Trả góp
           </button>
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
             <Plus size={14} /> Tạo Báo giá đa dòng
           </button>
@@ -389,7 +447,7 @@ export const QuotationsPage: React.FC = () => {
       )}
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" style={{ width: 'min(820px, 100%)' }} onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Lập Báo giá Đa dòng (Multi-line Quotation)</h2>
@@ -463,11 +521,11 @@ export const QuotationsPage: React.FC = () => {
               <button type="submit" className="btn sm">Lưu Báo giá</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {detail && (
-        <div className="drawer-bg" onClick={(e) => { if (e.target === e.currentTarget) setDetail(null); }}>
+        <ModalBackdrop className="drawer-bg" onClose={() => setDetail(null)}>
           <div className="drawer">
             <div className="drawer-head">
               <h2>Chi tiết Báo giá — {detail.quoteNo}</h2>
@@ -507,11 +565,11 @@ export const QuotationsPage: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {rejectModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setRejectModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setRejectModal(null)}>
           <form className="modal" style={{ width: 'min(440px, 100%)' }} onSubmit={handleReject}>
             <div className="modal-head">
               <h2>Từ chối Chiết khấu — {rejectModal.quoteNo}</h2>
@@ -526,11 +584,11 @@ export const QuotationsPage: React.FC = () => {
               <button type="submit" className="btn danger sm">Xác nhận Từ chối</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {convertModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setConvertModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setConvertModal(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onSubmit={handleConvert}>
             <div className="modal-head">
               <h2>Chốt Hợp đồng từ Báo giá — {convertModal.quoteNo}</h2>
@@ -557,7 +615,7 @@ export const QuotationsPage: React.FC = () => {
               <button type="submit" className="btn teal sm">Sinh HĐMB &amp; Đơn bán</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

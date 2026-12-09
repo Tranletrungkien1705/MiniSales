@@ -5,16 +5,31 @@ export interface SessionInfo {
   authenticated: boolean;
   name: string | null;
   email: string | null;
+  tenant?: string | null;
   roles: string[];
+  ssoAuthority?: string;
+  ssoLoginUrl?: string;
+  ssoRegisterUrl?: string;
+  ssoPortalUrl?: string;
 }
+
+const DEFAULT_SESSION: SessionInfo = {
+  authenticated: false,
+  name: null,
+  email: null,
+  tenant: null,
+  roles: [],
+  ssoAuthority: 'https://minisso.onrender.com',
+  ssoLoginUrl: '/api/auth/sso/login',
+  ssoRegisterUrl: 'https://minisso.onrender.com/register',
+  ssoPortalUrl: 'https://minisso.onrender.com/portal',
+};
 
 interface AuthContextValue {
   session: SessionInfo;
   loadingSession: boolean;
-  loginOpen: boolean;
-  loginNotice: string;
+  startSsoLogin: () => void;
   openLogin: (notice?: string) => void;
-  closeLogin: () => void;
   refreshSession: () => Promise<SessionInfo>;
   logout: () => Promise<void>;
   flash: { ok: boolean; text: string } | null;
@@ -25,10 +40,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [session, setSession] = useState<SessionInfo>({ authenticated: false, name: null, email: null, roles: [] });
+  const [session, setSession] = useState<SessionInfo>(DEFAULT_SESSION);
   const [loadingSession, setLoadingSession] = useState(true);
-  const [loginOpen, setLoginOpen] = useState(false);
-  const [loginNotice, setLoginNotice] = useState('');
   const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
 
   const showFlash = useCallback((ok: boolean, text: string) => {
@@ -40,40 +53,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearFlash = useCallback(() => setFlash(null), []);
 
+  const startSsoLogin = useCallback(() => {
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    const base = session?.ssoLoginUrl || '/api/auth/sso/login';
+    window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`);
+  }, [session?.ssoLoginUrl]);
+
   const refreshSession = useCallback(async () => {
     try {
       const s = await apiFetch<SessionInfo>('/api/auth/session');
-      setSession(s);
-      return s;
+      const merged = { ...DEFAULT_SESSION, ...s };
+      setSession(merged);
+      return merged;
     } catch {
-      const empty: SessionInfo = { authenticated: false, name: null, email: null, roles: [] };
-      setSession(empty);
-      return empty;
+      setSession(DEFAULT_SESSION);
+      return DEFAULT_SESSION;
     } finally {
       setLoadingSession(false);
     }
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ssoErr = params.get('sso_error');
+    if (ssoErr) {
+      showFlash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
+      params.delete('sso_error');
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
+      window.history.replaceState({}, '', clean);
+    }
     void refreshSession();
-  }, [refreshSession]);
+  }, [refreshSession, showFlash]);
 
-  const openLogin = useCallback((notice = '') => {
-    setLoginNotice(notice);
-    setLoginOpen(true);
-  }, []);
-
-  const closeLogin = useCallback(() => {
-    setLoginOpen(false);
-    setLoginNotice('');
-  }, []);
+  const openLogin = useCallback((notice?: string) => {
+    setSession((prev) => ({ ...prev, authenticated: false }));
+    showFlash(false, notice || 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại qua MiniSSO.');
+  }, [showFlash]);
 
   const logout = useCallback(async () => {
+    let ssoLogoutUrl: string | null = null;
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      const data = await res.json().catch(() => ({}));
+      ssoLogoutUrl = data?.ssoLogoutUrl || null;
     } catch { /* ignore */ }
-    setSession({ authenticated: false, name: null, email: null, roles: [] });
-    setLoginOpen(true);
+    setSession(DEFAULT_SESSION);
+    if (ssoLogoutUrl) {
+      window.location.assign(ssoLogoutUrl);
+    }
   }, []);
 
   return (
@@ -81,10 +108,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         session,
         loadingSession,
-        loginOpen,
-        loginNotice,
+        startSsoLogin,
         openLogin,
-        closeLogin,
         refreshSession,
         logout,
         flash,

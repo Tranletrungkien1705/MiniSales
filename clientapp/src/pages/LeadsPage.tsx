@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Plus, Printer } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtDT } from '../api/client';
+import { Plus } from 'lucide-react';
+import { apiFetch, exportCurrentTable, fmtDT } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const LeadsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -36,6 +38,24 @@ export const LeadsPage: React.FC = () => {
   useEffect(() => {
     void load(page, pageSize);
   }, [page, pageSize, status]);
+
+  useVinaPageExport({
+    title: 'Danh sách Khách hàng Tiềm năng (Lead Pipeline)',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Danh sách Khách hàng Tiềm năng (Lead)',
+      ['Mã Lead', 'Khách hàng', 'SĐT', 'Email', 'Dòng xe quan tâm', 'Nguồn', 'Đại lý', 'TVBH', 'Trạng thái', 'Ngày tạo'],
+      rows.map((r) => [r.code, r.customerName, r.phone, r.email || '', r.interestedModel, r.source, r.dealerCode, r.salesConsultant || '', r.status, fmtDT(r.createdAt)]),
+      () => openLogin()
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH KHÁCH HÀNG TIỀM NĂNG (LEAD PIPELINE)',
+      ['Mã Lead', 'Khách hàng', 'SĐT', 'Dòng xe', 'Nguồn / ĐL', 'TVBH', 'Trạng thái'],
+      rows.map((r) => [r.code, r.customerName, r.phone, r.interestedModel, `${r.source} · ${r.dealerCode}`, r.salesConsultant || '—', r.status]),
+      () => openLogin()
+    ),
+  }, [rows, openLogin]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,8 +162,6 @@ export const LeadsPage: React.FC = () => {
           <div className="muted">New → Contacted → Qualified → Quoted → Converted | Lost (với Mã lý do chuẩn)</div>
         </div>
         <div className="row">
-          <button type="button" className="btn sm teal" onClick={() => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin())}><FileSpreadsheet size={14} /> Xuất Excel (.xlsx)</button>
-          <button type="button" className="btn sm ghost" onClick={() => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin())}><Printer size={14} /> In / Tải PDF</button>
           <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
             <Plus size={14} /> Tiếp nhận Lead mới
           </button>
@@ -182,7 +200,7 @@ export const LeadsPage: React.FC = () => {
       />
 
       {createOpen && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setCreateOpen(false)}>
           <form className="modal" onSubmit={handleCreate}>
             <div className="modal-head">
               <h2>Tiếp nhận Khách hàng Tiềm năng (Lead)</h2>
@@ -213,11 +231,11 @@ export const LeadsPage: React.FC = () => {
               <button type="submit" className="btn sm">Lưu Lead</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {lostModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setLostModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setLostModal(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onSubmit={handleLost}>
             <div className="modal-head">
               <h2>Đóng Lead (Lost) — {lostModal.code}</h2>
@@ -244,11 +262,11 @@ export const LeadsPage: React.FC = () => {
               <button type="submit" className="btn danger sm">Xác nhận Lost</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
 
       {quoteModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setQuoteModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setQuoteModal(null)}>
           <form className="modal" style={{ width: 'min(480px, 100%)' }} onSubmit={handleConvertQuote}>
             <div className="modal-head">
               <h2>Chuyển Lead thành Báo giá — {quoteModal.code}</h2>
@@ -279,7 +297,7 @@ export const LeadsPage: React.FC = () => {
               <button type="submit" className="btn sm">Tạo Báo giá</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

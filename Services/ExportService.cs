@@ -1,9 +1,12 @@
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniSales.Data;
 using MiniSales.Models;
 
 namespace MiniSales.Services;
+
+public sealed record ExportTableRequest(string? Title, List<string>? Columns, List<List<JsonElement>>? Rows);
 
 public interface IExportService
 {
@@ -15,6 +18,8 @@ public interface IExportService
     Task<byte[]> ExportSalesBiPdfAsync(string? dealer = null, CancellationToken ct = default);
     Task<(byte[] Bytes, string FileName)?> ExportMasterWorkbookAsync(string resource, string? q = null, CancellationToken ct = default);
     Task<(byte[] Bytes, string FileName)?> ExportMasterPdfAsync(string resource, string? q = null, CancellationToken ct = default);
+    byte[] ExportTableExcel(ExportTableRequest req);
+    byte[] ExportTablePdf(ExportTableRequest req);
 }
 
 public sealed class ExportService(AppDbContext db, ITenantContext tenant, IBiReportService biReport) : IExportService
@@ -952,5 +957,90 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant, IBiRep
         var tableRows = rows.Select(r => (IReadOnlyList<string>)r).ToList();
         pdf.AddTable(headers, weights, tableRows);
         return (pdf.Build(), $"minisales-master-{resource}.pdf");
+    }
+
+    public byte[] ExportTableExcel(ExportTableRequest req)
+    {
+        var cols = (req.Columns is { Count: > 0 } ? req.Columns : ["Dữ liệu"]).ToArray();
+        var rows = req.Rows ?? [];
+        var widths = cols.Select(c => Math.Clamp(c.Length + 8.0, 14.0, 36.0)).ToArray();
+
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, SanitizeSheetName(req.Title ?? "DuLieu"), cols, widths);
+        int row = 2;
+        foreach (var r in rows)
+        {
+            for (int c = 0; c < cols.Length; c++)
+            {
+                var cell = ws.Cell(row, c + 1);
+                if (c >= r.Count) { cell.Value = ""; continue; }
+                var el = r[c];
+                switch (el.ValueKind)
+                {
+                    case JsonValueKind.Number when el.TryGetDecimal(out var dec):
+                        cell.Value = dec;
+                        if (dec != Math.Truncate(dec) || Math.Abs(dec) >= 1000)
+                            cell.Style.NumberFormat.Format = "#,##0.##";
+                        break;
+                    case JsonValueKind.True:
+                        cell.Value = "Có";
+                        break;
+                    case JsonValueKind.False:
+                        cell.Value = "Không";
+                        break;
+                    case JsonValueKind.Null or JsonValueKind.Undefined:
+                        cell.Value = "";
+                        break;
+                    default:
+                        cell.Value = el.ValueKind == JsonValueKind.String ? (el.GetString() ?? "") : el.ToString();
+                        break;
+                }
+            }
+            StyleDataRow(ws, row++, cols.Length);
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public byte[] ExportTablePdf(ExportTableRequest req)
+    {
+        var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO NGHIỆP VỤ MINISALES" : req.Title.Trim();
+        var cols = (req.Columns is { Count: > 0 } ? req.Columns : ["Nội dung"]).ToArray();
+        var rows = (req.Rows ?? [])
+            .Select(r => (IReadOnlyList<string>)Enumerable.Range(0, cols.Length)
+                .Select(i => i < r.Count ? JsonCellToString(r[i]) : "")
+                .ToArray())
+            .ToList();
+
+        using var pdf = new PdfLayoutWriter(
+            "MINISALES ENTERPRISE · LEAD-TO-CASH & B2B",
+            title,
+            $"Dữ liệu hiển thị trên màn hình · Tổng số: {rows.Count} dòng",
+            [$"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}", $"Số cột: {cols.Length}"],
+            $"MiniSales · {title} · In lúc {DateTime.Now:dd/MM/yyyy HH:mm}",
+            landscape: cols.Length > 5);
+
+        var weights = Enumerable.Repeat(1.0f, cols.Length).ToArray();
+        pdf.AddTable(cols, weights, rows, null, "Không có dữ liệu phù hợp.");
+        return pdf.Build();
+    }
+
+    private static string JsonCellToString(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.String => el.GetString() ?? "",
+        JsonValueKind.Null or JsonValueKind.Undefined => "",
+        JsonValueKind.True => "Có",
+        JsonValueKind.False => "Không",
+        _ => el.ToString()
+    };
+
+    private static string SanitizeSheetName(string name)
+    {
+        var invalid = new[] { '\\', '/', '?', '*', '[', ']', ':' };
+        var cleaned = new string(name.Where(ch => !invalid.Contains(ch)).ToArray()).Trim();
+        if (string.IsNullOrEmpty(cleaned)) cleaned = "DuLieu";
+        return cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
 }

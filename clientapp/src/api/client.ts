@@ -46,12 +46,22 @@ export async function apiFetch<T = any>(
 export async function downloadBinary(
   url: string,
   fallbackName: string,
-  onUnauthorized?: () => void
+  onUnauthorized?: () => void,
+  options?: { method?: string; body?: unknown }
 ): Promise<void> {
-  const res = await fetch(url, { credentials: 'same-origin' });
+  const headers: Record<string, string> = {};
+  if (options?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, {
+    method: options?.method || 'GET',
+    credentials: 'same-origin',
+    headers,
+    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
   if (res.status === 401) {
     onUnauthorized?.();
-    throw new Error('Vui lòng đăng nhập để xuất file.');
+    throw new Error('Vui lòng đăng nhập qua MiniSSO để xuất tệp.');
   }
   if (!res.ok) {
     const errData = await res.json().catch(() => null);
@@ -60,7 +70,7 @@ export async function downloadBinary(
   const blob = await res.blob();
   const disp = res.headers.get('Content-Disposition') || '';
   const m = disp.match(/filename="?([^";]+)"?/i);
-  const fileName = m ? m[1] : fallbackName;
+  const fileName = m && !options?.body ? m[1] : fallbackName;
   const href = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = href;
@@ -68,7 +78,33 @@ export async function downloadBinary(
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(href);
+  setTimeout(() => URL.revokeObjectURL(href), 2000);
+}
+
+export function slugifyVietnamese(text: string, fallback = 'du-lieu-minisales'): string {
+  const slug = String(text || '')
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  return slug || fallback;
+}
+
+export function exportCurrentTable(
+  kind: 'xlsx' | 'pdf',
+  title: string,
+  columns: string[],
+  rows: any[][],
+  onUnauthorized?: () => void
+): Promise<void> {
+  const url = kind === 'xlsx' ? '/api/v1/export/table.xlsx' : '/api/v1/export/table.pdf';
+  const filename = `${slugifyVietnamese(title, 'du-lieu-minisales')}.${kind}`;
+  return downloadBinary(url, filename, onUnauthorized, {
+    method: 'POST',
+    body: { title, columns, rows },
+  });
 }
 
 export const fmtMoney = (n?: number | null) =>

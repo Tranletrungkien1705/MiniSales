@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, BellRing, CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
-import { apiFetch, fmtDT, fmtMoney } from '../api/client';
+import { apiFetch, exportCurrentTable, fmtDT, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
+import { ModalBackdrop } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui/index.js';
 
 export const ApprovalsDeskPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
@@ -36,6 +38,64 @@ export const ApprovalsDeskPage: React.FC = () => {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useVinaPageExport({
+    title: 'Bàn Phê duyệt Chiết khấu & Hạn mức Đại lý',
+    onExportExcel: () => {
+      if (tab === 'quotes') {
+        return exportCurrentTable(
+          'xlsx',
+          'Hàng đợi Duyệt Chiết khấu Báo giá',
+          ['Số Báo giá', 'Khách hàng', 'SĐT', 'Dòng xe', 'Đại lý', 'TVBH', 'Giá niêm yết', 'Chiết khấu %', 'Giá sau giảm', 'Trạng thái'],
+          quotes.map((q) => [q.quoteNo, q.customerName, q.phone, q.model, q.dealerCode, q.salesConsultant || '', q.listPrice, q.discountPercent, q.totalPrice, q.status]),
+          () => openLogin()
+        );
+      }
+      if (tab === 'credit') {
+        return exportCurrentTable(
+          'xlsx',
+          'Hàng đợi Duyệt Hạn mức Đơn Đại lý',
+          ['Số Đơn ĐL', 'Mã ĐL', 'Tên Đại lý', 'Loại đơn', 'Tổng SL', 'Tổng giá trị', 'Trạng thái', 'Ngày lập'],
+          dealerOrders.map((d) => [d.orderNo, d.dealerCode, d.dealerName, d.orderType, d.totalQuantity, d.totalAmount, d.status, fmtDT(d.createdAt)]),
+          () => openLogin()
+        );
+      }
+      return exportCurrentTable(
+        'xlsx',
+        'Cảnh báo SLA Đang mở',
+        ['Mã cảnh báo', 'Quy tắc', 'Mức độ', 'Chứng từ', 'Tiêu đề', 'Nội dung', 'Phụ trách', 'Trạng thái'],
+        slaAlerts.map((s) => [s.alertCode, s.ruleId, s.severity, s.entityCode, s.title, s.message, s.assignedTo || '', s.status]),
+        () => openLogin()
+      );
+    },
+    onExportPdf: () => {
+      if (tab === 'quotes') {
+        return exportCurrentTable(
+          'pdf',
+          'HÀNG ĐỢI PHÊ DUYỆT CHIẾT KHẤU (>10%)',
+          ['Số Báo giá', 'Khách hàng', 'Dòng xe', 'Niêm yết', 'CK %', 'Sau giảm', 'Trạng thái'],
+          quotes.map((q) => [q.quoteNo, q.customerName, q.model, fmtMoney(q.listPrice), `${q.discountPercent}%`, fmtMoney(q.totalPrice), q.status]),
+          () => openLogin()
+        );
+      }
+      if (tab === 'credit') {
+        return exportCurrentTable(
+          'pdf',
+          'HÀNG ĐỢI DUYỆT HẠN MỨC & ĐƠN ĐẠI LÝ',
+          ['Số Đơn ĐL', 'Đại lý', 'Loại', 'SL', 'Tổng giá trị', 'Trạng thái'],
+          dealerOrders.map((d) => [d.orderNo, `${d.dealerCode} - ${d.dealerName}`, d.orderType, d.totalQuantity, fmtMoney(d.totalAmount), d.status]),
+          () => openLogin()
+        );
+      }
+      return exportCurrentTable(
+        'pdf',
+        'CẢNH BÁO SLA ĐANG MỞ',
+        ['Mã SLA', 'Mức độ', 'Chứng từ', 'Nội dung', 'Phụ trách', 'Trạng thái'],
+        slaAlerts.map((s) => [s.alertCode, s.severity, s.entityCode, s.title, s.assignedTo || '—', s.status]),
+        () => openLogin()
+      );
+    },
+  }, [tab, quotes, dealerOrders, slaAlerts, openLogin]);
 
   const actQuote = async (quoteNo: string, op: 'submit-approval' | 'approve') => {
     try {
@@ -311,7 +371,7 @@ export const ApprovalsDeskPage: React.FC = () => {
       )}
 
       {reasonModal && (
-        <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setReasonModal(null); }}>
+        <ModalBackdrop className="modal-bg" onClose={() => setReasonModal(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onSubmit={submitReason}>
             <div className="modal-head">
               <h2>
@@ -328,7 +388,7 @@ export const ApprovalsDeskPage: React.FC = () => {
               <button type="submit" className={`btn sm ${reasonModal.kind === 'dealer-override' ? 'warning' : 'danger'}`}>Xác nhận</button>
             </div>
           </form>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

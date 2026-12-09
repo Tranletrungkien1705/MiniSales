@@ -2,7 +2,7 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell } from './components/AppShell';
-import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer';
+import { VinaCopilotDrawer, VinaPageExportProvider } from './vinacore-ui/index.js';
 import { DashboardPage } from './pages/DashboardPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
@@ -26,6 +26,7 @@ const SalesCopilotMount: React.FC = () => {
     <VinaCopilotDrawer
       key={session.email || 'guest'}
       botName="SalesCopilot"
+      ssoLoginUrl="/api/auth/sso/login"
       providerLabel="Gemini 3.5 Flash"
       roleLabel={session.roles?.length ? session.roles.join(', ') : 'TVBH & Trưởng phòng KD'}
       suggestedPrompts={[
@@ -48,46 +49,48 @@ const SalesCopilotMount: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppShell>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/reports/bi" element={<BiReportsPage />} />
-            <Route path="/sla-alerts" element={<SlaAlertsPage />} />
-            <Route path="/audit" element={<AuditLogsPage />} />
+      <VinaPageExportProvider>
+        <BrowserRouter>
+          <AppShell>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="/reports/bi" element={<BiReportsPage />} />
+              <Route path="/sla-alerts" element={<SlaAlertsPage />} />
+              <Route path="/audit" element={<AuditLogsPage />} />
 
-            <Route path="/leads" element={<LeadsPage />} />
-            <Route path="/quotations" element={<QuotationsPage />} />
-            <Route path="/approvals" element={<ApprovalsDeskPage />} />
-            <Route path="/contracts" element={<ContractsPage />} />
-            <Route path="/orders" element={<OrdersPage />} />
-            <Route path="/vin-allocation" element={<VinAllocationPage />} />
-            <Route path="/bank-loans" element={<BankLoansPage />} />
-            <Route path="/refunds" element={<RefundVouchersPage />} />
-            <Route path="/invoices" element={<InvoicesPage />} />
+              <Route path="/leads" element={<LeadsPage />} />
+              <Route path="/quotations" element={<QuotationsPage />} />
+              <Route path="/approvals" element={<ApprovalsDeskPage />} />
+              <Route path="/contracts" element={<ContractsPage />} />
+              <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/vin-allocation" element={<VinAllocationPage />} />
+              <Route path="/bank-loans" element={<BankLoansPage />} />
+              <Route path="/refunds" element={<RefundVouchersPage />} />
+              <Route path="/invoices" element={<InvoicesPage />} />
 
-            <Route path="/delivery-orders" element={<DeliveryOrdersPage />} />
-            <Route path="/dealer-orders" element={<DealerOrdersPage />} />
+              <Route path="/delivery-orders" element={<DeliveryOrdersPage />} />
+              <Route path="/dealer-orders" element={<DealerOrdersPage />} />
 
-            <Route path="/masters/customers" element={<MasterDataPage resource="customers" />} />
-            <Route path="/masters/models" element={<MasterDataPage resource="models" />} />
-            <Route path="/masters/colors" element={<MasterDataPage resource="colors" />} />
-            <Route path="/masters/dealers" element={<MasterDataPage resource="dealers" />} />
-            <Route path="/masters/sales-reps" element={<MasterDataPage resource="sales-reps" />} />
-            <Route path="/masters/price-rules" element={<MasterDataPage resource="price-rules" />} />
-            <Route path="/masters/promotions" element={<MasterDataPage resource="promotions" />} />
-            <Route path="/masters/vins" element={<MasterDataPage resource="vins" />} />
-            <Route path="/masters/warehouses" element={<MasterDataPage resource="warehouses" />} />
-            <Route path="/masters/transporters" element={<MasterDataPage resource="transporters" />} />
-            <Route path="/masters/banks" element={<MasterDataPage resource="banks" />} />
-            <Route path="/masters/payment-methods" element={<MasterDataPage resource="payment-methods" />} />
-            <Route path="/masters/invoice-series" element={<MasterDataPage resource="invoice-series" />} />
+              <Route path="/masters/customers" element={<MasterDataPage resource="customers" />} />
+              <Route path="/masters/models" element={<MasterDataPage resource="models" />} />
+              <Route path="/masters/colors" element={<MasterDataPage resource="colors" />} />
+              <Route path="/masters/dealers" element={<MasterDataPage resource="dealers" />} />
+              <Route path="/masters/sales-reps" element={<MasterDataPage resource="sales-reps" />} />
+              <Route path="/masters/price-rules" element={<MasterDataPage resource="price-rules" />} />
+              <Route path="/masters/promotions" element={<MasterDataPage resource="promotions" />} />
+              <Route path="/masters/vins" element={<MasterDataPage resource="vins" />} />
+              <Route path="/masters/warehouses" element={<MasterDataPage resource="warehouses" />} />
+              <Route path="/masters/transporters" element={<MasterDataPage resource="transporters" />} />
+              <Route path="/masters/banks" element={<MasterDataPage resource="banks" />} />
+              <Route path="/masters/payment-methods" element={<MasterDataPage resource="payment-methods" />} />
+              <Route path="/masters/invoice-series" element={<MasterDataPage resource="invoice-series" />} />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </AppShell>
-        <SalesCopilotMount />
-      </BrowserRouter>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </AppShell>
+          <SalesCopilotMount />
+        </BrowserRouter>
+      </VinaPageExportProvider>
     </AuthProvider>
   );
 };
