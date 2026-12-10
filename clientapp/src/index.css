@@ -46,8 +46,9 @@ body {
 .vc-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; background: var(--bg); }
 .vc-topbar {
   height: 56px;
-  background: linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%);
-  color: #fff;
+  background: #ffffff;
+  color: #0e223d;
+  border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -56,15 +57,14 @@ body {
   position: sticky;
   top: 0;
   z-index: 40;
-  box-shadow: 0 2px 10px rgba(29, 78, 216, 0.24);
 }
 
 .vc-topbar-left { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .vc-mobile-toggle {
   display: none;
-  border: 1px solid rgba(255,255,255,0.28);
-  background: rgba(255,255,255,0.14);
-  color: #fff;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #0e223d;
   width: 34px;
   height: 34px;
   border-radius: 8px;
@@ -73,17 +73,17 @@ body {
 }
 .vc-mobile-backdrop { display: none; }
 .vc-mobile-only { display: none; }
-.vc-brand { display: flex; align-items: center; gap: 10px; color: #fff; flex-shrink: 0; cursor: pointer; text-decoration: none; }
-.vc-brand-mark { width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.28); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.vc-brand { display: flex; align-items: center; gap: 10px; color: #0e223d; flex-shrink: 0; cursor: pointer; text-decoration: none; }
+.vc-brand-mark { color: #00703c; width: 34px; height: 34px; border-radius: 9px; background: #e6f4ec; border: 1px solid #e2e8f0; display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 .vc-brand-name { font-size: 15px; font-weight: 800; line-height: 1.15; }
-.vc-brand-sub { font-size: 10.5px; color: rgba(255,255,255,0.85); font-weight: 500; }
+.vc-brand-sub { font-size: 10.5px; color: #475569; font-weight: 500; }
 
 .vc-top-context { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; overflow: hidden; }
-.vc-top-crumb-group { font-size: 12px; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vc-top-crumb-sep { color: rgba(255,255,255,0.45); flex-shrink: 0; }
-.vc-top-crumb-label { font-size: 13px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vc-top-tab.active { color: #fff; font-weight: 700; background: rgba(255,255,255,0.12); }
-.vc-top-tab.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; background: #fff; border-radius: 3px 3px 0 0; }
+.vc-top-crumb-group { font-size: 12px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-top-crumb-sep { color: #94a3b8; flex-shrink: 0; }
+.vc-top-crumb-label { font-size: 13px; color: #0e223d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-top-tab.active { color: #00703c; font-weight: 700; background: #e6f4ec; }
+.vc-top-tab.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; background: #00703c; border-radius: 3px 3px 0 0; }
 
 .vc-top-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .vc-top-btn {
@@ -92,9 +92,9 @@ body {
   gap: 5px;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(255,255,255,0.28);
-  background: rgba(255,255,255,0.14);
-  color: #fff;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #0e223d;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -102,10 +102,10 @@ body {
   text-decoration: none;
   white-space: nowrap;
 }
-.vc-top-btn:hover { background: rgba(255,255,255,0.24); }
-.vc-top-btn.accent { background: #0f766e; border-color: rgba(255,255,255,0.35); }
+.vc-top-btn:hover { background: #e2e8f0; }
+.vc-top-btn.accent { color: #fff; background: #00703c; border-color: #e2e8f0; }
 .vc-top-btn.accent:hover { background: #0d9488; }
-.vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.24); color: #fff; }
+.vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #e2e8f0; color: #0e223d; }
 
 .vc-body { display: flex; flex: 1; min-height: calc(100vh - 56px); }
 .vc-sidebar {
