@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ModalBackdrop } from './BackdropModal';
-import { useVinaPageExportContext } from '../vinacore-ui/index.js';
+import { useVinaPageExportContext, VinaLanguageSwitcher } from '../vinacore-ui/index.js';
 
 interface NavItem {
   path: string;
@@ -246,6 +246,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <div className="vc-top-right">
+          <VinaLanguageSwitcher />
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQuery(''); }}>
             <Search size={13} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
           </button>

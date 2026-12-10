@@ -20,6 +20,9 @@ declare module './vinacore-ui/components/VinaPageExportContext' {
 
 declare module './vinacore-ui/index.js' {
   import React from 'react';
+  export const VinaI18nProvider: React.FC<any>;
+  export const VinaLanguageSwitcher: React.FC<any>;
+  export function useVinaI18n(): any;
   export const VinaWorkflowMap: React.FC<any>;
   export const VinaCopilotDrawer: React.FC<any>;
   export const VinaAppRail: React.FC<any>;
@@ -34,6 +37,9 @@ declare module './vinacore-ui/index.js' {
 
 declare module '*vinacore-ui/index.js' {
   import React from 'react';
+  export const VinaI18nProvider: React.FC<any>;
+  export const VinaLanguageSwitcher: React.FC<any>;
+  export function useVinaI18n(): any;
   export const VinaWorkflowMap: React.FC<any>;
   export const VinaCopilotDrawer: React.FC<any>;
   export const VinaAppRail: React.FC<any>;
