@@ -170,8 +170,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
-  const ssoPortalUrl = session?.ssoPortalUrl || 'https://minisso.onrender.com/portal';
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoAuthority = session?.ssoAuthority || '';
+  const ssoPortalUrl = session?.ssoPortalUrl || (ssoAuthority ? `${ssoAuthority}/portal` : '#');
 
   if (!session.checked || (!session.authenticated && !ssoError)) {
     return (
@@ -197,7 +197,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               Đăng nhập tập trung qua MiniSSO
             </button>
             <a
-              href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+              href={session.ssoRegisterUrl || (ssoAuthority ? `${ssoAuthority}/register` : '#')}
               className="btn ghost"
               style={{ textDecoration: 'none' }}
             >

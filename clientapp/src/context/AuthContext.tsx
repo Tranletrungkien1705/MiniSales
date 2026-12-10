@@ -21,10 +21,10 @@ const DEFAULT_SESSION: SessionInfo = {
   email: null,
   tenant: null,
   roles: [],
-  ssoAuthority: 'https://minisso.onrender.com',
+  ssoAuthority: '',
   ssoLoginUrl: '/api/auth/sso/login',
-  ssoRegisterUrl: 'https://minisso.onrender.com/register',
-  ssoPortalUrl: 'https://minisso.onrender.com/portal',
+  ssoRegisterUrl: '',
+  ssoPortalUrl: '',
 };
 
 interface AuthContextValue {
