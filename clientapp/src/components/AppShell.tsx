@@ -40,27 +40,27 @@ interface NavItem {
   icon: React.ReactNode;
 }
 
-const TIER_1 = '1. Đầu vào & Báo giá (B1–B2)';
-const TIER_2 = '2. Duyệt CK, HĐ & VIN (B3–B5)';
-const TIER_3 = '3. Giao xe, Tài chính & BI (B6–B7)';
-const TIER_4 = '4. Danh mục Master Data (13)';
+const TIER_1 = 'Khách hàng & Báo giá';
+const TIER_2 = 'Duyệt, Hợp đồng & Xe';
+const TIER_3 = 'Giao xe, Tài chính & Báo cáo';
+const TIER_4 = 'Danh mục dữ liệu gốc';
 
 const NAV_ITEMS: NavItem[] = [
-  { path: '/', label: 'Bảng điều hành O2C (7 Bước)', group: TIER_1, icon: <LayoutDashboard size={15} /> },
-  { path: '/leads', label: 'B1 · Lead & Hồ sơ Khách hàng', group: TIER_1, icon: <Users size={15} /> },
-  { path: '/quotations', label: 'B2 · Báo giá & Dự toán Lăn bánh', group: TIER_1, icon: <FileText size={15} /> },
+  { path: '/', label: 'Tổng quan bán hàng', group: TIER_1, icon: <LayoutDashboard size={15} /> },
+  { path: '/leads', label: 'Khách hàng tiềm năng & Hồ sơ', group: TIER_1, icon: <Users size={15} /> },
+  { path: '/quotations', label: 'Báo giá & Dự toán lăn bánh', group: TIER_1, icon: <FileText size={15} /> },
 
-  { path: '/approvals', label: 'B3 · Duyệt CK & Hạn mức ĐL', group: TIER_2, icon: <Award size={15} /> },
-  { path: '/contracts', label: 'B4 · Ký Hợp đồng HĐMB', group: TIER_2, icon: <ClipboardCheck size={15} /> },
-  { path: '/orders', label: 'B4 · Đơn bán hàng & Thu Cọc', group: TIER_2, icon: <ShoppingBag size={15} /> },
-  { path: '/vin-allocation', label: 'B5 · Phân bổ VIN & Kiểm tra PDI', group: TIER_2, icon: <KeyRound size={15} /> },
+  { path: '/approvals', label: 'Duyệt chiết khấu & Hạn mức đại lý', group: TIER_2, icon: <Award size={15} /> },
+  { path: '/contracts', label: 'Ký hợp đồng mua bán', group: TIER_2, icon: <ClipboardCheck size={15} /> },
+  { path: '/orders', label: 'Đơn bán hàng & Thu cọc', group: TIER_2, icon: <ShoppingBag size={15} /> },
+  { path: '/vin-allocation', label: 'Chọn xe (số khung) & Kiểm tra xe', group: TIER_2, icon: <KeyRound size={15} /> },
   { path: '/refunds', label: 'Phiếu chi Hoàn cọc', group: TIER_2, icon: <RotateCcw size={15} /> },
 
-  { path: '/delivery-orders', label: 'B6 · Lệnh Giao xe (DO)', group: TIER_3, icon: <Truck size={15} /> },
-  { path: '/dealer-orders', label: 'B6 · Đơn Đại lý B2B (C1/C2)', group: TIER_3, icon: <Layers size={15} /> },
-  { path: '/bank-loans', label: 'B6 · Hồ sơ Vay & Bảo lãnh NH', group: TIER_3, icon: <Landmark size={15} /> },
-  { path: '/invoices', label: 'B6 · Hóa đơn GTGT (TT78/NĐ70)', group: TIER_3, icon: <Receipt size={15} /> },
-  { path: '/reports/bi', label: 'B7 · Báo cáo Doanh thu P&L & BI', group: TIER_3, icon: <BarChart3 size={15} /> },
+  { path: '/delivery-orders', label: 'Lệnh giao xe', group: TIER_3, icon: <Truck size={15} /> },
+  { path: '/dealer-orders', label: 'Đơn hàng Đại lý', group: TIER_3, icon: <Layers size={15} /> },
+  { path: '/bank-loans', label: 'Hồ sơ vay & Bảo lãnh ngân hàng', group: TIER_3, icon: <Landmark size={15} /> },
+  { path: '/invoices', label: 'Hóa đơn điện tử', group: TIER_3, icon: <Receipt size={15} /> },
+  { path: '/reports/bi', label: 'Báo cáo doanh thu & lợi nhuận', group: TIER_3, icon: <BarChart3 size={15} /> },
   { path: '/sla-alerts', label: 'Trung tâm SLA Tự động', group: TIER_3, icon: <BellRing size={15} /> },
   { path: '/audit', label: 'Nhật ký Kiểm toán', group: TIER_3, icon: <History size={15} /> },
 
@@ -73,10 +73,10 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/masters/promotions', label: 'Khuyến mãi & Ngân sách', group: TIER_4, icon: <Award size={15} /> },
   { path: '/masters/vins', label: 'Kho Số khung (VIN)', group: TIER_4, icon: <KeyRound size={15} /> },
   { path: '/masters/warehouses', label: 'Kho bãi & Điểm tập kết', group: TIER_4, icon: <Warehouse size={15} /> },
-  { path: '/masters/transporters', label: 'Đơn vị Vận tải 3PL', group: TIER_4, icon: <Truck size={15} /> },
+  { path: '/masters/transporters', label: 'Đơn vị vận tải', group: TIER_4, icon: <Truck size={15} /> },
   { path: '/masters/banks', label: 'Đối tác Ngân hàng', group: TIER_4, icon: <Landmark size={15} /> },
   { path: '/masters/payment-methods', label: 'Phương thức Thanh toán', group: TIER_4, icon: <CreditCard size={15} /> },
-  { path: '/masters/invoice-series', label: 'Dải số HĐĐT TT78', group: TIER_4, icon: <Receipt size={15} /> },
+  { path: '/masters/invoice-series', label: 'Dải số hóa đơn điện tử', group: TIER_4, icon: <Receipt size={15} /> },
 ];
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -85,10 +85,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
-  const [openGroups, setOpenGroups] = useState<string[]>(() => {
-    const active = NAV_ITEMS.find((n) => n.path === window.location.pathname) || NAV_ITEMS[0];
-    return [active.group];
-  });
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -123,9 +120,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     setMobileOpen(false);
-    const g = currentItem.group;
-    setOpenGroups((prev) => (prev.includes(g) ? prev : [...prev, g]));
-  }, [location.pathname, currentItem.group]);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (session.checked && !session.authenticated && !ssoError) {
@@ -192,7 +187,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <div className="card auth-gate" style={{ margin: 0 }}>
           <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>MS</div>
           <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
-            MiniSales — Lead-to-Cash &amp; Phân phối Đại lý Ô tô
+            MiniSales — Bán xe &amp; Quản lý Đại lý Ô tô
           </h2>
           <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
             Đăng nhập MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.
@@ -239,7 +234,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div className="vc-brand-mark">MS</div>
             <div>
               <div className="vc-brand-name">MiniSales</div>
-              <div className="vc-brand-sub">Lead-to-Cash &amp; B2B Dealer</div>
+              <div className="vc-brand-sub">Bán xe & Quản lý đại lý</div>
             </div>
           </div>
         </div>
@@ -400,7 +395,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <input
               autoFocus
               className="cmd-input"
-              placeholder="Tìm màn hình, Master Data, Báo cáo BI..."
+              placeholder="Tìm màn hình, danh mục, báo cáo..."
               value={cmdQuery}
               onChange={(e) => setCmdQuery(e.target.value)}
             />
