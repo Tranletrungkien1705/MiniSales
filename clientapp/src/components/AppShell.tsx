@@ -6,6 +6,8 @@ import {
   BellRing,
   Building2,
   Car,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   CreditCard,
   FileSpreadsheet,
@@ -15,8 +17,11 @@ import {
   Landmark,
   Layers,
   LayoutDashboard,
+  LogOut,
   Menu,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Printer,
   Receipt,
   RotateCcw,
@@ -31,7 +36,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ModalBackdrop } from './BackdropModal';
-import { useVinaPageExportContext, VinaLanguageSwitcher } from '../vinacore-ui/index.js';
+import {
+  useVinaPageExportContext,
+  VinaAppSwitcherButton,
+  VinaLanguageSwitcher,
+  VinaNotifBell,
+} from '../vinacore-ui/index.js';
 
 interface NavItem {
   path: string;
@@ -225,11 +235,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             type="button"
             className="vc-collapse-btn vc-desktop-toggle"
             onClick={() => setSidebarCollapsed((v) => !v)}
-            title="Thu gọn / Mở rộng menu"
-            aria-label="Thu gọn / Mở rộng menu"
+            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
           >
-            {sidebarCollapsed ? '☰' : '⇄'}
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
+          <VinaAppSwitcherButton />
           <div className="vc-brand" onClick={() => navigate('/')}>
             <div className="vc-brand-mark">MS</div>
             <div>
@@ -246,13 +257,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <div className="vc-top-right">
+          <VinaNotifBell />
           <VinaLanguageSwitcher />
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQuery(''); }}>
-            <Search size={13} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
+            <Search size={14} /> <span className="vc-hide-xs">Tìm nhanh</span> <span className="vc-kbd">Ctrl+K</span>
           </button>
           <button
             type="button"
-            className="vc-top-btn"
+            className="vc-top-btn vc-top-user-btn"
             onClick={() => (session.authenticated ? setSessionModalOpen(true) : startSsoLogin())}
           >
             {session.authenticated
@@ -260,8 +272,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               : 'Đăng nhập MiniSSO'}
           </button>
           {session.authenticated && (
-            <button type="button" className="vc-top-btn" onClick={logout}>
-              Đăng xuất
+            <button type="button" className="vc-top-btn" onClick={logout} title="Đăng xuất">
+              <LogOut size={14} />
+              <span className="vc-hide-xs">Đăng xuất</span>
             </button>
           )}
         </div>
@@ -272,14 +285,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <aside className={`vc-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng Nghiệp vụ</span>
-            <button
-              type="button"
-              className="vc-collapse-btn"
-              onClick={() => setSidebarCollapsed((v) => !v)}
-              title="Thu gọn / Mở rộng menu"
-            >
-              {sidebarCollapsed ? '☰' : '⇄'}
-            </button>
             <button
               type="button"
               className="btn xs gray vc-mobile-only"
@@ -302,15 +307,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             {groupedNav.map((grp) => {
               const isOpen = Boolean(navSearch.trim()) || openGroups.includes(grp.group);
               return (
-                <div key={grp.group}>
+                <div key={grp.group} className="vc-nav-section">
                   <button
                     type="button"
                     className="vc-nav-group vc-nav-group-btn"
                     aria-expanded={isOpen}
                     onClick={() => toggleGroup(grp.group)}
                   >
-                    <span>{grp.group}</span>
-                    <span>{isOpen ? '▾' : '▸'}</span>
+                    <span className="vc-nav-group-label">{grp.group}</span>
+                    <span className="vc-nav-group-chev" aria-hidden="true">
+                      {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                    </span>
                   </button>
                   {isOpen && grp.items.map((item) => (
                     <NavLink
@@ -332,7 +339,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <div className="vc-sidebar-foot">
             <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              ← Cổng 39 App
+              ← Cổng Ứng dụng
             </a>
             <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
               API Docs
