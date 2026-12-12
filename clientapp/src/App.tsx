@@ -8,10 +8,13 @@ import { BiReportsPage } from './pages/BiReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { LeadsPage } from './pages/LeadsPage';
 import { QuotationsPage } from './pages/QuotationsPage';
+import { QuotationDetailPage } from './pages/QuotationDetailPage';
 import { ContractsPage } from './pages/ContractsPage';
 import { OrdersPage } from './pages/OrdersPage';
+import { OrderDetailPage } from './pages/OrderDetailPage';
 import { DeliveryOrdersPage } from './pages/DeliveryOrdersPage';
 import { DealerOrdersPage } from './pages/DealerOrdersPage';
+import { DealerOrderDetailPage } from './pages/DealerOrderDetailPage';
 import { InvoicesPage } from './pages/InvoicesPage';
 import { MasterDataPage } from './pages/MasterDataPage';
 import { BankLoansPage } from './pages/BankLoansPage';
@@ -61,9 +64,13 @@ export const App: React.FC = () => {
 
               <Route path="/leads" element={<LeadsPage />} />
               <Route path="/quotations" element={<QuotationsPage />} />
+              <Route path="/quotations/new" element={<QuotationDetailPage />} />
+              <Route path="/quotations/:quoteNo" element={<QuotationDetailPage />} />
               <Route path="/approvals" element={<ApprovalsDeskPage />} />
               <Route path="/contracts" element={<ContractsPage />} />
               <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/orders/new" element={<OrderDetailPage />} />
+              <Route path="/orders/:code" element={<OrderDetailPage />} />
               <Route path="/vin-allocation" element={<VinAllocationPage />} />
               <Route path="/bank-loans" element={<BankLoansPage />} />
               <Route path="/refunds" element={<RefundVouchersPage />} />
@@ -71,6 +78,8 @@ export const App: React.FC = () => {
 
               <Route path="/delivery-orders" element={<DeliveryOrdersPage />} />
               <Route path="/dealer-orders" element={<DealerOrdersPage />} />
+              <Route path="/dealer-orders/new" element={<DealerOrderDetailPage />} />
+              <Route path="/dealer-orders/:orderNo" element={<DealerOrderDetailPage />} />
 
               <Route path="/masters/customers" element={<MasterDataPage resource="customers" />} />
               <Route path="/masters/models" element={<MasterDataPage resource="models" />} />

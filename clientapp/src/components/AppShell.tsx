@@ -103,7 +103,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const location = useLocation();
   const navigate = useNavigate();
 
-  const currentItem = NAV_ITEMS.find((n) => n.path === location.pathname) || NAV_ITEMS[0];
+  const currentItem = NAV_ITEMS.find((n) =>
+    n.path === location.pathname ||
+    (n.path !== '/' && location.pathname.startsWith(`${n.path}/`))
+  ) || NAV_ITEMS[0];
 
   const groupedNav = useMemo(() => {
     const kw = navSearch.trim().toLowerCase();
