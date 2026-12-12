@@ -64,7 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearFlash = useCallback(() => setFlash(null), []);
 
   const startSsoLogin = useCallback(() => {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const base = session?.ssoLoginUrl || '/api/auth/sso/login';
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`);
   }, [session?.ssoLoginUrl]);
@@ -91,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSsoError(ssoErr);
       showFlash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
       params.delete('sso_error');
-      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
       window.history.replaceState({}, '', clean);
     }
     void refreshSession();

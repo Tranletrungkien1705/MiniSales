@@ -132,12 +132,37 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setMobileOpen(false);
   }, [location.pathname]);
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1';
+        } catch {
+          return false;
+        }
+      })()
+  );
+
   useEffect(() => {
-    if (session.checked && !session.authenticated && !ssoError) {
-      const base = session?.ssoLoginUrl || '/api/auth/sso/login';
-      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    if (session.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      return;
     }
-  }, [session.checked, session.authenticated, session?.ssoLoginUrl, ssoError]);
+    if (!session.checked) return;
+    if (!ssoError) {
+      startSsoLogin();
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          startSsoLogin();
+        }, 1200);
+        return () => clearTimeout(t);
+      }
+    } catch {}
+  }, [session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   const toggleGroup = (g: string) =>
     setOpenGroups((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
@@ -183,7 +208,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const ssoAuthority = session?.ssoAuthority || '';
   const ssoPortalUrl = session?.ssoPortalUrl || (ssoAuthority ? `${ssoAuthority}/portal` : '#');
 
-  if (!session.checked || (!session.authenticated && !ssoError)) {
+  if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 20, textAlign: 'center' }}>
         <div>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
@@ -204,15 +229,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
-              Đăng nhập tập trung qua MiniSSO
+              Đăng nhập qua MiniSSO
             </button>
-            <a
-              href={session.ssoRegisterUrl || (ssoAuthority ? `${ssoAuthority}/register` : '#')}
-              className="btn ghost"
-              style={{ textDecoration: 'none' }}
-            >
-              Đăng ký tài khoản mới
-            </a>
           </div>
         </div>
       </div>
