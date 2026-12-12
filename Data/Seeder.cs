@@ -71,6 +71,7 @@ public static class Seeder
     {
         await db.Database.EnsureCreatedAsync();
 
+        await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db);
         if (db.Database.IsSqlite())
         {
             var sqls = new[]
