@@ -160,11 +160,11 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
         Assert.Equal("calculate_quote_and_discount", quoteJson.GetProperty("toolExecuted").GetString());
         Assert.Contains("10%", quoteJson.GetProperty("reply").GetString());
 
-        // 3. RBAC blocks TVBH and Guest from executive KPI summary, while Trưởng phòng KD succeeds
+        // 3. RBAC blocks TVBH (403) and unauthenticated Guest (401) while Trưởng phòng KD succeeds
         var deniedTvbh = await tvbhClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Xem báo cáo KPI doanh số" });
         Assert.Equal(HttpStatusCode.Forbidden, deniedTvbh.StatusCode);
         var deniedGuest = await guestClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Tạo đơn hàng cho anh Hùng 0903123456" });
-        Assert.Equal(HttpStatusCode.Forbidden, deniedGuest.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, deniedGuest.StatusCode);
 
         var kpiOk = await mgrClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Xem báo cáo KPI doanh số" });
         Assert.Equal(HttpStatusCode.OK, kpiOk.StatusCode);
