@@ -64,3 +64,9 @@ declare module '*vinacore-ui/components/VinaWorkflowMap' {
   import React from 'react';
   export const VinaWorkflowMap: React.FC<any>;
 }
+
+declare module '*vinacore-ui/components/VinaSkyTopbar.jsx' {
+  import React from 'react';
+  export const VinaSkyTopbar: React.FC<any>;
+  export default VinaSkyTopbar;
+}
