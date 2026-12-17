@@ -363,10 +363,9 @@ export const DealerOrderDetailPage: React.FC = () => {
                 {lines.map((ln, idx) => (
                   <tr key={idx}>
                     <td>
-                      <input
+                      <select
                         required
-                        list="b2b-models-list"
-                        value={ln.model}
+                        value={ln.model || ''}
                         onChange={(e) => {
                           const next = [...lines];
                           const found = models.find((m) => m.modelName === e.target.value);
@@ -378,7 +377,17 @@ export const DealerOrderDetailPage: React.FC = () => {
                           };
                           setLines(next);
                         }}
-                      />
+                      >
+                        <option value="">-- Chọn dòng xe --</option>
+                        {models.map((m) => (
+                          <option key={m.id || m.specCode || m.modelName} value={m.modelName}>
+                            {m.modelName}{m.specCode ? ` (${m.specCode})` : ''}
+                          </option>
+                        ))}
+                        {ln.model && !models.some((m) => m.modelName === ln.model) && (
+                          <option value={ln.model}>{ln.model}</option>
+                        )}
+                      </select>
                     </td>
                     <td><input value={ln.specCode} onChange={(e) => { const n = [...lines]; n[idx].specCode = e.target.value; setLines(n); }} /></td>
                     <td><input value={ln.colorCode} onChange={(e) => { const n = [...lines]; n[idx].colorCode = e.target.value; setLines(n); }} /></td>
@@ -397,9 +406,6 @@ export const DealerOrderDetailPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-          <datalist id="b2b-models-list">
-            {models.map((m) => <option key={m.id || m.specCode} value={m.modelName} />)}
-          </datalist>
 
           <div className="dl">
             <div className="dl-item"><span className="k">Tổng số lượng đặt</span><span className="v tnum">{builderTotalQty} xe ({lines.length} dòng)</span></div>
