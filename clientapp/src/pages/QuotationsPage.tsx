@@ -271,6 +271,9 @@ export const QuotationsPage: React.FC = () => {
                     }}
                   >
                     {models.length === 0 && <option value="Tucson 2.0 Đặc Biệt">Tucson 2.0 Đặc Biệt</option>}
+                    {models.length > 0 && est.modelName && !models.some((m) => m.modelName === est.modelName) && (
+                      <option value={est.modelName}>{est.modelName}</option>
+                    )}
                     {models.map((m) => (
                       <option key={m.id || m.specCode} value={m.modelName}>
                         {m.modelName} ({m.specCode}) — {fmtMoney(m.baseListPrice)}

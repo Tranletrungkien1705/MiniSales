@@ -750,8 +750,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         }
 
         // AUTO-04: Delivered orders without Issued Invoice
-        var invoicedIds = (await db.Invoices.Where(i => i.OrgId == Org && i.Status == InvoiceStatus.Issued).Select(i => i.OrderId).ToListAsync()).ToHashSet();
-        var uninvoicedDelivered = await db.Orders.Where(o => o.OrgId == Org && o.Status == SalesStatus.Delivered).ToListAsync();
+        var invoicedIds = (await db.Invoices.AsNoTracking().Where(i => i.OrgId == Org && i.Status == InvoiceStatus.Issued).Select(i => i.OrderId).ToListAsync()).ToHashSet();
+        var uninvoicedDelivered = await db.Orders.AsNoTracking().Where(o => o.OrgId == Org && o.Status == SalesStatus.Delivered).ToListAsync();
         foreach (var o in uninvoicedDelivered.Where(x => !invoicedIds.Contains(x.Id)))
         {
             var alertCode = $"SLA-INV-{o.Code}";
@@ -784,7 +784,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
 
     public async Task<object> StatsAsync()
     {
-        var q = db.Orders.Where(x => x.OrgId == Org);
+        var q = db.Orders.AsNoTracking().Where(x => x.OrgId == Org);
         var confirmed = q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Draft);
         var byModel = await confirmed.GroupBy(x => x.Model)
             .Select(g => new { model = g.Key, count = g.Count(), revenue = g.Sum(x => (double)x.NetPrice) })
@@ -854,7 +854,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var totalCount = await query.CountAsync();
         var size = Math.Clamp(pageSize, 1, 500);
         var pg = Math.Max(1, page);
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
         {
             x.Code, x.CustomerName, x.Phone, x.Email, x.InterestedModel, x.DealerCode, x.Source, x.SalesConsultant,
             status = x.Status.ToString(), x.LostReasonCode, x.Note, x.FirstContactedAt, x.QualifiedAt, x.CreatedAt
@@ -1214,7 +1214,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var totalCount = await query.CountAsync();
         var size = Math.Clamp(pageSize, 1, 500);
         var pg = Math.Max(1, page);
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size).Select(x => new
         {
             x.ContractNo, x.QuoteNo, x.OrderCode, x.CustomerName, x.Phone, x.TaxCode, x.DealerCode, x.SalesConsultant,
             x.Model, x.SpecCode, x.ColorCode, x.ListPrice, x.Discount, x.TotalValue, x.DepositRequired,
@@ -1527,7 +1527,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var totalCount = await query.CountAsync();
         var size = Math.Clamp(pageSize, 1, 200);
         var pg = Math.Max(1, page);
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size)
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * size).Take(size)
             .Select(x => new { x.Id, x.EntityType, x.EntityCode, x.Action, x.FromStatus, x.ToStatus, x.Actor, x.Detail, x.CreatedAt })
             .ToListAsync();
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };

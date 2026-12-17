@@ -133,7 +133,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     if (session.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      try {
+        sessionStorage.removeItem('vc_sso_retried');
+      } catch (err) {
+        console.warn('[AppShell] Failed to clear SSO retry flag:', err);
+      }
       return;
     }
     if (!session.checked) return;
@@ -144,12 +148,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          try {
+            sessionStorage.setItem('vc_sso_retried', '1');
+          } catch (err) {
+            console.warn('[AppShell] Failed to persist SSO retry flag:', err);
+          }
           startSsoLogin();
         }, 1200);
         return () => clearTimeout(t);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[AppShell] Failed to read SSO retry flag:', err);
+    }
   }, [session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   // Export bar only on tabular / report / voucher screens that registered export handlers.

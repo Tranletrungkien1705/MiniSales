@@ -572,6 +572,9 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
                   <label>{f.label}{f.required ? ' *' : ''}</label>
                   {f.type === 'select' ? (
                     <select value={form[f.name] ?? ''} onChange={(e) => setForm({ ...form, [f.name]: e.target.value })}>
+                      {!(f.options || []).includes(String(form[f.name] ?? '')) && (
+                        <option value={form[f.name] ?? ''}>{form[f.name] || '-- Chọn --'}</option>
+                      )}
                       {(f.options || []).map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}

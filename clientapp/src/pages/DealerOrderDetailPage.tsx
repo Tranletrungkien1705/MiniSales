@@ -293,6 +293,9 @@ export const DealerOrderDetailPage: React.FC = () => {
                   }}
                 >
                   {dealers.length === 0 && <option value="VN001">VN001 — Hyundai Đông Đô</option>}
+                  {dealers.length > 0 && headerForm.dealerCode && !dealers.some((d) => d.dealerCode === headerForm.dealerCode) && (
+                    <option value={headerForm.dealerCode}>{headerForm.dealerCode} — {headerForm.dealerName || headerForm.dealerCode}</option>
+                  )}
                   {dealers.map((d) => (
                     <option key={d.dealerCode} value={d.dealerCode}>
                       {d.dealerCode} — {d.dealerName}

@@ -111,17 +111,18 @@ export const OrderDetailPage: React.FC = () => {
   const loadMasters = useCallback(async () => {
     try {
       const [mRes, vRes] = await Promise.all([
-        apiFetch<any>('/api/v1/masters/models?page=1&pageSize=60', {}, () => openLogin()).catch(() => ({ items: [] })),
-        apiFetch<any>('/api/v1/masters/vins?page=1&pageSize=100', {}, () => openLogin()).catch(() => ({ items: [] })),
+        apiFetch<any>('/api/v1/masters/models?page=1&pageSize=60', {}, () => openLogin()),
+        apiFetch<any>('/api/v1/masters/vins?page=1&pageSize=100', {}, () => openLogin()),
       ]);
       setModels(mRes.items || []);
       const vItems = vRes.items || [];
       setAllVins(vItems);
       setAvailableVins(vItems.filter((v: any) => v.unitStatus === 'Available'));
-    } catch {
-      // ignore non-critical master errors
+    } catch (err: any) {
+      console.warn('[OrderDetailPage] Failed to load master models/VINs:', err);
+      showFlash(false, err?.message || 'Không tải được danh mục dòng xe / VIN.');
     }
-  }, [openLogin]);
+  }, [openLogin, showFlash]);
 
   const loadXml = useCallback(
     async (invoiceNo: string) => {
@@ -568,7 +569,10 @@ export const OrderDetailPage: React.FC = () => {
                       setCreateForm((p) => ({ ...p, model: e.target.value, listPrice: m?.baseListPrice || p.listPrice }));
                     }}
                   >
-                    <option value={createForm.model}>{createForm.model}</option>
+                    {(!createForm.model && models.length === 0) && <option value="">-- Chọn dòng xe --</option>}
+                    {createForm.model && !models.some((m) => m.modelName === createForm.model) && (
+                      <option value={createForm.model}>{createForm.model}</option>
+                    )}
                     {models.map((m) => (
                       <option key={m.id || m.specCode} value={m.modelName}>
                         {m.modelName} ({m.specCode}) — {fmtMoney(m.baseListPrice)}
