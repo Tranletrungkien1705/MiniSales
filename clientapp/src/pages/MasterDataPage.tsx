@@ -7,6 +7,29 @@ import { StatusBadge } from '../components/StatusBadge';
 import { ModalBackdrop } from '../components/BackdropModal';
 import { useVinaPageExport } from '../vinacore-ui/index.js';
 
+const MEDIA_SPLIT_RX = /(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i;
+
+function splitMediaUrls(raw: string): string[] {
+  if (!raw) return [];
+  return String(raw).split(MEDIA_SPLIT_RX).map((x) => x.trim()).filter(Boolean);
+}
+
+function buildModelSvgDataUrl(code = 'MODEL', name = 'Dòng xe', hex = '#0f766e'): string {
+  const safeCode = String(code || 'MODEL').replace(/[<>&"']/g, '').slice(0, 18);
+  const safeName = String(name || safeCode).replace(/[<>&"']/g, '').slice(0, 24);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${hex}"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="240" height="140" rx="12" fill="url(#sg)"/><text x="16" y="34" font-family="monospace" font-size="11" font-weight="700" fill="#a7f3d0">${safeCode}</text><text x="16" y="76" font-family="sans-serif" font-size="15" font-weight="800" fill="#ffffff">${safeName}</text><text x="16" y="114" font-family="sans-serif" font-size="11" fill="#cbd5e1">VINACORE AUTO SALES</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function readSalesFileDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('Không đọc được tệp.'));
+    r.readAsDataURL(file);
+  });
+}
+
 export type MasterResource =
   | 'customers'
   | 'models'
@@ -72,6 +95,21 @@ const CONFIGS: Record<MasterResource, MasterConfig> = {
     title: 'Danh mục Dòng xe & Phiên bản (MasterModels)',
     subtitle: 'Cấu hình Model, SpecCode, Giá niêm yết, Giá sàn tối thiểu, Giá vốn & VAT 8%/10%',
     columns: [
+      {
+        key: 'thumb',
+        title: 'Ảnh xe',
+        render: (r) => (
+          <img
+            src={splitMediaUrls(r.imageUrl || '')[0] || buildModelSvgDataUrl(r.specCode || r.modelCode, r.modelName)}
+            alt={r.modelName}
+            style={{ width: 52, height: 34, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)', display: 'block' }}
+            onError={(e) => {
+              const fb = buildModelSvgDataUrl(r.specCode || r.modelCode, r.modelName);
+              if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+            }}
+          />
+        ),
+      },
       { key: 'specCode', title: 'Mã Spec', render: (r) => <><span className="mono">{r.specCode}</span><div className="muted">{r.modelCode}</div></> },
       { key: 'modelName', title: 'Dòng xe & Phiên bản', render: (r) => <><strong>{r.modelName}</strong><div className="muted">{r.variantName}</div></> },
       { key: 'segment', title: 'Phân khúc / Động cơ', render: (r) => <><span className="badge secondary">{r.segment}</span> <span className="badge info">{r.fuelType}</span> <span className="muted">{r.transmission}</span></> },
@@ -558,6 +596,32 @@ export const MasterDataPage: React.FC<{ resource: MasterResource }> = ({ resourc
                   )}
                 </div>
               ))}
+              {resource === 'models' && (
+                <div style={{ gridColumn: '1 / -1', padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+                  <div>
+                    <label>Ảnh dòng xe (URL / Tải tệp)</label>
+                    <input value={form.imageUrl || ''} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://... hoặc data:image/..." />
+                    <input type="file" accept="image/*" style={{ marginTop: 4 }} onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { const u = await readSalesFileDataUrl(f); setForm((prev: any) => ({ ...prev, imageUrl: u })); } }} />
+                    <img
+                      src={splitMediaUrls(form.imageUrl || '')[0] || buildModelSvgDataUrl(form.specCode || form.modelCode, form.modelName)}
+                      alt={form.modelName || 'Dòng xe'}
+                      style={{ width: '100%', maxHeight: 100, objectFit: 'cover', borderRadius: 6, marginTop: 6, border: '1px solid var(--border)' }}
+                    />
+                  </div>
+                  <div>
+                    <label>Video giới thiệu xe (MP4/WebM)</label>
+                    <input value={form.videoUrl || ''} onChange={(e) => setForm({ ...form, videoUrl: e.target.value })} placeholder="URL video MP4/WebM..." />
+                    <input type="file" accept="video/mp4,video/webm,video/*" style={{ marginTop: 4 }} onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setForm({ ...form, videoUrl: await readSalesFileDataUrl(f) }); }} />
+                    <video controls preload="metadata" src={form.videoUrl || undefined} poster={splitMediaUrls(form.imageUrl || '')[0] || buildModelSvgDataUrl(form.specCode || form.modelCode, form.modelName)} style={{ width: '100%', maxHeight: 100, borderRadius: 6, marginTop: 6, background: '#0f172a' }} />
+                  </div>
+                  <div>
+                    <label>Catalogue / Brochure PDF</label>
+                    <input value={form.pdfUrl || ''} onChange={(e) => setForm({ ...form, pdfUrl: e.target.value })} placeholder="URL tài liệu PDF..." />
+                    <input type="file" accept="application/pdf,.pdf" style={{ marginTop: 4 }} onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setForm({ ...form, pdfUrl: await readSalesFileDataUrl(f) }); }} />
+                    {form.pdfUrl && <a href={form.pdfUrl} target="_blank" rel="noreferrer" className="btn xs ghost" style={{ marginTop: 6 }}>Mở PDF Brochure ↗</a>}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="modal-foot">
               <button type="button" className="btn ghost sm" onClick={() => setModalOpen(false)}>Hủy</button>

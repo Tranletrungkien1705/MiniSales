@@ -72,6 +72,10 @@ export const DashboardPage: React.FC = () => {
       countLabel: 'Báo giá',
       status: 'ok',
       route: '/quotations',
+      passLabel: 'Ký HĐ & Thu Cọc',
+      passRoute: '/contracts',
+      failLabel: 'Duyệt CK >10%',
+      failRoute: '/approvals',
     },
     {
       id: 'B3',
@@ -84,6 +88,10 @@ export const DashboardPage: React.FC = () => {
       countLabel: 'chờ duyệt',
       status: approvePending > 0 ? 'warn' : 'ok',
       route: '/approvals',
+      passLabel: 'HĐMB & Thu Cọc',
+      passRoute: '/contracts',
+      failLabel: 'Cảnh báo SLA / ĐL',
+      failRoute: '/sla-alerts',
     },
     {
       id: 'B4',
@@ -108,6 +116,10 @@ export const DashboardPage: React.FC = () => {
       countLabel: 'chờ VIN/PDI',
       status: (stats?.vinsPdiFailed || 0) > 0 ? 'danger' : vinPending > 0 ? 'warn' : 'ok',
       route: '/vin-allocation',
+      passLabel: 'Lệnh Giao xe DO',
+      passRoute: '/delivery-orders',
+      failLabel: 'Kho VIN / PDI',
+      failRoute: '/masters/vins',
     },
     {
       id: 'B6',
@@ -120,6 +132,10 @@ export const DashboardPage: React.FC = () => {
       countLabel: 'DO/NH mở',
       status: financeActive > 0 ? 'warn' : 'ok',
       route: '/delivery-orders',
+      passLabel: 'Báo cáo P&L',
+      passRoute: '/reports/bi',
+      failLabel: 'Phiếu Hoàn tiền',
+      failRoute: '/refunds',
     },
     {
       id: 'B7',

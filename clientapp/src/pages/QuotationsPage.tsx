@@ -7,6 +7,13 @@ import { DataGrid, ColumnDef } from '../components/DataGrid';
 import { StatusBadge } from '../components/StatusBadge';
 import { useVinaPageExport } from '../vinacore-ui/index.js';
 
+function buildVehicleSvgDataUrl(specCode = 'CAR', modelName = 'Dòng xe'): string {
+  const safeCode = String(specCode || 'CAR').replace(/[<>&"']/g, '').slice(0, 18);
+  const safeName = String(modelName || safeCode).replace(/[<>&"']/g, '').slice(0, 24);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="160" viewBox="0 0 280 160"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#059669"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="280" height="160" rx="14" fill="url(#vg)"/><text x="20" y="40" font-family="monospace" font-size="12" font-weight="700" fill="#a7f3d0">${safeCode}</text><text x="20" y="88" font-family="sans-serif" font-size="18" font-weight="800" fill="#ffffff">${safeName}</text><text x="20" y="130" font-family="sans-serif" font-size="11" fill="#e2e8f0">DỰ TOÁN LĂN BÁNH 2026</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 export const QuotationsPage: React.FC = () => {
   const { openLogin, showFlash } = useAuth();
   const navigate = useNavigate();
@@ -235,6 +242,18 @@ export const QuotationsPage: React.FC = () => {
           <div className="grid-2" style={{ gap: 16 }}>
             <div className="card" style={{ marginBottom: 0, background: 'var(--surface-subtle)' }}>
               <h3 className="card-title" style={{ marginBottom: 12 }}>Thông số Xe &amp; Phương án Tài chính</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: '#fff' }}>
+                <img
+                  src={buildVehicleSvgDataUrl(est.specCode, est.modelName)}
+                  alt={est.modelName}
+                  style={{ width: 96, height: 58, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', flexShrink: 0 }}
+                />
+                <div>
+                  <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)' }}>{est.specCode || 'STD'}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{est.modelName}</div>
+                  <div className="muted" style={{ fontSize: 12 }}>Niêm yết: {fmtMoney(est.listPrice)} · {est.fuelType}</div>
+                </div>
+              </div>
               <div className="form-grid">
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label>Chọn Dòng xe từ Danh mục Master</label>
