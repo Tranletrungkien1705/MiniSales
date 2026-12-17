@@ -217,12 +217,16 @@ public class ExportEndpointTests : IClassFixture<ExportWebApplicationFactory>
 
         using var anon = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var ssoLogin = await anon.GetAsync("/api/auth/sso/login?returnTo=/orders");
-        Assert.Equal(HttpStatusCode.Redirect, ssoLogin.StatusCode);
-        Assert.Contains("client_id=vinacore-fleet-sso", ssoLogin.Headers.Location?.ToString() ?? "");
+        Assert.Equal(HttpStatusCode.OK, ssoLogin.StatusCode);
+        Assert.Equal("text/html", ssoLogin.Content.Headers.ContentType?.MediaType);
+        var ssoHtml = await ssoLogin.Content.ReadAsStringAsync();
+        Assert.Contains("VinaCore Cloud SSO", ssoHtml);
+        Assert.Contains("/api/auth/sso/direct-login", ssoHtml);
+        Assert.Contains("\"/orders\"", ssoHtml);
 
         var sess = await anon.GetFromJsonAsync<JsonElement>("/api/auth/session");
         Assert.False(sess.GetProperty("authenticated").GetBoolean());
-        Assert.Equal("/api/auth/sso/login", sess.GetProperty("ssoLoginUrl").GetString());
+        Assert.Equal("/sso-signin", sess.GetProperty("ssoLoginUrl").GetString());
 
         var emptyLogin = await anon.PostAsJsonAsync("/api/auth/login", new { email = "", password = "" });
         Assert.True(emptyLogin.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.MethodNotAllowed);

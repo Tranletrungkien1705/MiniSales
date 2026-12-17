@@ -124,7 +124,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -196,7 +196,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderBy(x => x.ModelCode).ThenBy(x => x.SpecCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.ModelCode).ThenBy(x => x.SpecCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -268,7 +268,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderBy(x => x.DealerCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.DealerCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -338,7 +338,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderBy(x => x.StaffCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.StaffCode).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -407,7 +407,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -481,7 +481,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
         }
         var (pg, sz) = NormalizePage(page, pageSize);
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Skip((pg - 1) * sz).Take(sz).ToListAsync();
         return PageResult(items, total, pg, sz);
     }
 
@@ -540,7 +540,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Vehicle Colors =====
     public async Task<object> ListColorsAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterVehicleColors.Where(x => x.OrgId == Org).OrderBy(x => x.ColorCode).ToListAsync();
+        var list = await db.MasterVehicleColors.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.ColorCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -595,7 +595,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Promotions =====
     public async Task<object> ListPromotionsAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterPromotions.Where(x => x.OrgId == Org).OrderByDescending(x => x.Id).ToListAsync();
+        var list = await db.MasterPromotions.AsNoTracking().Where(x => x.OrgId == Org).OrderByDescending(x => x.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -655,7 +655,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Warehouses =====
     public async Task<object> ListWarehousesAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterWarehouses.Where(x => x.OrgId == Org).OrderBy(x => x.WarehouseCode).ToListAsync();
+        var list = await db.MasterWarehouses.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.WarehouseCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -709,7 +709,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Transporters =====
     public async Task<object> ListTransportersAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterTransporters.Where(x => x.OrgId == Org).OrderBy(x => x.TransporterCode).ToListAsync();
+        var list = await db.MasterTransporters.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.TransporterCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -764,7 +764,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Bank Partners =====
     public async Task<object> ListBanksAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterBankPartners.Where(x => x.OrgId == Org).OrderBy(x => x.BankCode).ToListAsync();
+        var list = await db.MasterBankPartners.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.BankCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -819,7 +819,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Payment Methods =====
     public async Task<object> ListPaymentMethodsAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterPaymentMethods.Where(x => x.OrgId == Org).OrderBy(x => x.MethodCode).ToListAsync();
+        var list = await db.MasterPaymentMethods.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.MethodCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -872,7 +872,7 @@ public sealed class MasterService(AppDbContext db, ITenantContext tenant) : IMas
     // ===== Invoice Series =====
     public async Task<object> ListInvoiceSeriesAsync(string? q, int page = 1, int pageSize = 25)
     {
-        var list = await db.MasterInvoiceSeries.Where(x => x.OrgId == Org).OrderBy(x => x.SeriesCode).ToListAsync();
+        var list = await db.MasterInvoiceSeries.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.SeriesCode).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();

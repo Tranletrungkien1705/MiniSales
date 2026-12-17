@@ -73,9 +73,9 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
         if (from.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt >= from.Value);
         if (to.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt <= to.Value);
 
-        var orders = await ordersQ.ToListAsync(ct);
-        var leads = await leadsQ.ToListAsync(ct);
-        var quotes = await quotesQ.ToListAsync(ct);
+        var orders = await ordersQ.AsNoTracking().ToListAsync(ct);
+        var leads = await leadsQ.AsNoTracking().ToListAsync(ct);
+        var quotes = await quotesQ.AsNoTracking().ToListAsync(ct);
         var masters = await db.MasterModels.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
         var dealers = await db.MasterDealers.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
         var reps = await db.MasterSalesReps.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);

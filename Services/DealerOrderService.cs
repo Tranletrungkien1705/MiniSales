@@ -186,7 +186,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             x.CreatedAt,
             x.Approved1At,
             x.Approved2At
-        }).ToListAsync();
+        }).AsNoTracking().ToListAsync();
 
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }

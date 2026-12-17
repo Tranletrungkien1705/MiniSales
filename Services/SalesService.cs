@@ -273,7 +273,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             x.ListPrice, x.Discount, x.NetPrice, x.Paid,
             outstanding = Math.Max(0m, x.NetPrice - x.Paid),
             status = x.Status.ToString(), x.CreatedAt, x.SignedAt, x.DeliveredAt, x.ClosedAt, x.CancelReason
-        }).ToListAsync();
+        }).AsNoTracking().ToListAsync();
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }
 
@@ -287,14 +287,14 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var o = await Get(code);
         if (o is null) return null;
-        var items = await db.OrderItems.Where(i => i.OrderId == o.Id).OrderBy(i => i.Id).ToListAsync();
-        var pays = await db.Payments.Where(p => p.OrgId == Org && p.OrderId == o.Id).OrderBy(p => p.Id)
+        var items = await db.OrderItems.AsNoTracking().Where(i => i.OrderId == o.Id).OrderBy(i => i.Id).ToListAsync();
+        var pays = await db.Payments.AsNoTracking().Where(p => p.OrgId == Org && p.OrderId == o.Id).OrderBy(p => p.Id)
             .Select(p => new { p.Kind, p.MethodCode, p.Amount, p.RefNo, p.VerificationStatus, p.Notes, p.At }).ToListAsync();
-        var inv = await db.Invoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderId == o.Id && i.Status == InvoiceStatus.Issued);
-        var dos = await db.DeliveryOrders.Where(d => d.OrgId == Org && d.OrderId == o.Id).OrderByDescending(d => d.Id)
+        var inv = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderId == o.Id && i.Status == InvoiceStatus.Issued);
+        var dos = await db.DeliveryOrders.AsNoTracking().Where(d => d.OrgId == Org && d.OrderId == o.Id).OrderByDescending(d => d.Id)
             .Select(d => new { d.DeliveryOrderNo, status = d.Status.ToString(), d.CreatedAt, d.DeliveredAt }).ToListAsync();
-        var loans = await db.BankLoans.Where(b => b.OrgId == Org && b.OrderId == o.Id).OrderByDescending(b => b.Id).ToListAsync();
-        var refunds = await db.RefundVouchers.Where(r => r.OrgId == Org && r.OrderId == o.Id).OrderByDescending(r => r.Id).ToListAsync();
+        var loans = await db.BankLoans.AsNoTracking().Where(b => b.OrgId == Org && b.OrderId == o.Id).OrderByDescending(b => b.Id).ToListAsync();
+        var refunds = await db.RefundVouchers.AsNoTracking().Where(r => r.OrgId == Org && r.OrderId == o.Id).OrderByDescending(r => r.Id).ToListAsync();
         var logs = await db.AuditLogs.Where(a => a.OrgId == Org && a.EntityType == "SalesOrder" && a.EntityCode == o.Code)
             .OrderByDescending(a => a.Id).Take(20)
             .Select(a => new { a.Action, a.FromStatus, a.ToStatus, a.Actor, a.Detail, a.CreatedAt }).ToListAsync();
@@ -539,7 +539,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var query = db.BankLoans.Where(x => x.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
-        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        var list = await query.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim();
@@ -639,7 +639,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var query = db.RefundVouchers.Where(x => x.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
-        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        var list = await query.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim();
@@ -690,7 +690,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var query = db.SlaAlerts.Where(x => x.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status.Trim());
-        var list = await query.OrderByDescending(x => x.Id).ToListAsync();
+        var list = await query.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         var sz = Math.Clamp(pageSize, 1, 200);
         var pg = Math.Max(1, page);
         return new
@@ -1046,7 +1046,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             x.ListPrice, x.Discount, x.PromoAmount, x.TotalPrice, x.DiscountPercent, x.RequiresApproval, x.ApprovedBy, x.ApprovedAt,
             x.RejectionReason, status = x.Status.ToString(), x.ValidUntil, x.Note, x.CreatedAt,
             itemCount = x.Items.Count
-        }).ToListAsync();
+        }).AsNoTracking().ToListAsync();
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }
 
@@ -1313,7 +1313,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             i.AmountInWords, i.IsSignedXml, i.CqtCode, i.LookupUrl, i.CancelReason,
             i.ActionType, i.RefInvoiceNo, i.AdjustmentNote, i.MinuteNo, i.AdjustAmount,
             status = i.Status.ToString(), i.IssuedAt
-        }).ToListAsync();
+        }).AsNoTracking().ToListAsync();
         return new { count = items.Count, totalCount, page = pg, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size)), items };
     }
 

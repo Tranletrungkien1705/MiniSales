@@ -120,9 +120,10 @@ public sealed class PdfLayoutWriter : IDisposable
             {
                 GlobalFontSettings.FontResolver = new MiniSalesFontResolver();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
                 // Font resolver already initialized by host/VinaCore.Core
+                Console.Error.WriteLine($"[MiniSales] FontResolver already initialized ({ex.GetType().Name})");
             }
             _fontResolverInitialized = true;
         }
