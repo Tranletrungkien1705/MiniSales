@@ -430,7 +430,7 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         var item = await GetByNo(orderNo);
         if (item is null) return null;
 
-        if (item.Status != DealerOrderStatus.Pending && item.Status != DealerOrderStatus.Approved1)
+        if (item.Status is not (DealerOrderStatus.Pending or DealerOrderStatus.Approved1 or DealerOrderStatus.CreditHold))
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} ở trạng thái {item.Status} — không thể từ chối.");
 
         var prev = item.Status.ToString();

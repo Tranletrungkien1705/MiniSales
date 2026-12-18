@@ -256,7 +256,7 @@ export const DealerOrderDetailPage: React.FC = () => {
   // CREATE MODE (/dealer-orders/new) — Multi-line B2B wholesale builder!
   if (isNew) {
     const creditLimit = Number(matchedDealer?.creditLimit || 0);
-    const currentDebt = Number(matchedDealer?.currentDebt || 0);
+    const currentDebt = Number(matchedDealer?.currentReceivable || 0);
     const overCredit = creditLimit > 0 && currentDebt + builderTotalAmt > creditLimit;
 
     return (
@@ -446,7 +446,7 @@ export const DealerOrderDetailPage: React.FC = () => {
 
   const currIdx = B2B_STEPS.indexOf(detail.status);
   const creditLimit = Number(matchedDealer?.creditLimit || 0);
-  const currentDebt = Number(matchedDealer?.currentDebt || 0);
+  const currentDebt = Number(matchedDealer?.currentReceivable || 0);
   const creditPct = creditLimit > 0 ? Math.min(100, Math.round(((currentDebt + (detail.totalAmount || 0)) / creditLimit) * 100)) : 0;
 
   const toggleVinPick = (vin: string) => {

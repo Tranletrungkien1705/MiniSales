@@ -84,7 +84,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
 
         var hasActive = await db.DeliveryOrders.AnyAsync(x =>
             x.OrgId == Org && x.OrderId == order.Id &&
-            (x.Status == DeliveryOrderStatus.Pending || x.Status == DeliveryOrderStatus.Approved || x.Status == DeliveryOrderStatus.InTransit));
+            (x.Status == DeliveryOrderStatus.Pending || x.Status == DeliveryOrderStatus.Approved || x.Status == DeliveryOrderStatus.InTransit || x.Status == DeliveryOrderStatus.Rescheduled));
         if (hasActive)
             throw new InvalidOperationException($"Hợp đồng {order.Code} đã có lệnh giao xe đang chờ xử lý.");
 
@@ -252,8 +252,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         var item = await GetByNo(doNo);
         if (item is null) return null;
 
-        if (item.Status != DeliveryOrderStatus.Approved)
-            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải ở trạng thái Đã duyệt (Approved) mới có thể xuất bãi.");
+        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.Rescheduled))
+            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải ở trạng thái Đã duyệt (Approved) hoặc Hẹn giao lại (Rescheduled) mới có thể xuất bãi.");
 
         var prev = item.Status.ToString();
         item.Status = DeliveryOrderStatus.InTransit;
@@ -282,8 +282,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         var item = await GetByNo(doNo);
         if (item is null) return null;
 
-        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit))
-            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải được Duyệt (Approved) hoặc Đang vận chuyển (InTransit) trước khi bàn giao xe (hiện tại: {item.Status}).");
+        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit or DeliveryOrderStatus.Rescheduled))
+            throw new InvalidOperationException($"Lệnh giao xe {item.DeliveryOrderNo} phải được Duyệt (Approved), Đang vận chuyển (InTransit) hoặc Hẹn giao lại (Rescheduled) trước khi bàn giao xe (hiện tại: {item.Status}).");
 
         var order = await db.Orders.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == item.OrderId);
         if (order is null)
@@ -329,8 +329,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần nhập lý do giao xe thất bại / khách từ chối nhận.");
         var item = await GetByNo(doNo);
         if (item is null) return null;
-        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit))
-            throw new InvalidOperationException($"Chỉ lệnh đang Approved/InTransit mới ghi nhận Giao thất bại (hiện tại: {item.Status}).");
+        if (item.Status is not (DeliveryOrderStatus.Approved or DeliveryOrderStatus.InTransit or DeliveryOrderStatus.Rescheduled))
+            throw new InvalidOperationException($"Chỉ lệnh đang Approved/InTransit/Rescheduled mới ghi nhận Giao thất bại (hiện tại: {item.Status}).");
 
         var prev = item.Status.ToString();
         item.Status = DeliveryOrderStatus.DeliveryFailed;
