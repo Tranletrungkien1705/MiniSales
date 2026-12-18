@@ -289,6 +289,9 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (order is null)
             throw new InvalidOperationException("Không tìm thấy hợp đồng bán xe liên kết.");
 
+        if (order.Status is SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.Closed or SalesStatus.Returned)
+            throw new InvalidOperationException($"Hợp đồng {order.Code} đang ở trạng thái {order.Status} — không thể hoàn tất bàn giao xe.");
+
         if (order.Status != SalesStatus.Paid && order.Paid < order.NetPrice && !order.HasBankGuarantee)
             throw new InvalidOperationException($"Hợp đồng {order.Code} chưa thanh toán đủ (đã nộp {order.Paid:N0}/{order.NetPrice:N0} đ) và chưa có Thư bảo lãnh Ngân hàng — chưa đủ điều kiện xuất kho bàn giao xe.");
 

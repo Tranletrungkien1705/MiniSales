@@ -452,8 +452,8 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
         var item = await GetByNo(orderNo);
         if (item is null) return null;
 
-        if (item.Status == DealerOrderStatus.Approved2)
-            throw new InvalidOperationException($"Đơn hàng {item.OrderNo} đã chốt duyệt cấp 2 — không thể hủy.");
+        if (item.Status is DealerOrderStatus.Approved2 or DealerOrderStatus.VinAllocated or DealerOrderStatus.Dispatched or DealerOrderStatus.Completed or DealerOrderStatus.Rejected)
+            throw new InvalidOperationException($"Đơn hàng {item.OrderNo} ở trạng thái {item.Status} — không thể hủy.");
         if (item.Status == DealerOrderStatus.Cancelled)
             throw new InvalidOperationException($"Đơn hàng {item.OrderNo} đã bị hủy trước đó.");
 

@@ -439,7 +439,9 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         // Nhả VIN & hủy các DO đang mở
         await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
         var openDos = await db.DeliveryOrders
-            .Where(d => d.OrgId == Org && d.OrderId == o.Id && (d.Status == DeliveryOrderStatus.Pending || d.Status == DeliveryOrderStatus.Approved))
+            .Where(d => d.OrgId == Org && d.OrderId == o.Id &&
+                (d.Status == DeliveryOrderStatus.Pending || d.Status == DeliveryOrderStatus.Approved ||
+                 d.Status == DeliveryOrderStatus.InTransit || d.Status == DeliveryOrderStatus.Rescheduled))
             .ToListAsync();
         foreach (var d in openDos)
         {

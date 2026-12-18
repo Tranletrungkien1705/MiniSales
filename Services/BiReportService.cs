@@ -63,23 +63,28 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
         var leadsQ = db.Leads.AsNoTracking().Where(x => x.OrgId == Org);
         var quotesQ = db.Quotations.AsNoTracking().Where(x => x.OrgId == Org);
 
-        if (!string.IsNullOrWhiteSpace(dealer))
+        var dealerFilter = string.IsNullOrWhiteSpace(dealer) ? null : dealer.Trim().ToUpperInvariant();
+        var hasOrderFilter = dealerFilter is not null || from.HasValue || to.HasValue;
+
+        if (dealerFilter is not null)
         {
-            var d = dealer.Trim().ToUpperInvariant();
-            ordersQ = ordersQ.Where(x => x.DealerCode == d);
-            leadsQ = leadsQ.Where(x => x.DealerCode == d);
-            quotesQ = quotesQ.Where(x => x.DealerCode == d);
+            ordersQ = ordersQ.Where(x => x.DealerCode == dealerFilter);
+            leadsQ = leadsQ.Where(x => x.DealerCode == dealerFilter);
+            quotesQ = quotesQ.Where(x => x.DealerCode == dealerFilter);
         }
         if (from.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt >= from.Value);
         if (to.HasValue) ordersQ = ordersQ.Where(x => x.CreatedAt <= to.Value);
 
         var orders = await ordersQ.AsNoTracking().ToListAsync(ct);
+        var orderIds = orders.Select(o => o.Id).ToList();
         var leads = await leadsQ.AsNoTracking().ToListAsync(ct);
         var quotes = await quotesQ.AsNoTracking().ToListAsync(ct);
         var masters = await db.MasterModels.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
         var dealers = await db.MasterDealers.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
         var reps = await db.MasterSalesReps.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
-        var deposits = await db.Payments.AsNoTracking().Where(x => x.OrgId == Org && x.Kind != "Refund").ToListAsync(ct);
+        var paymentsQ = db.Payments.AsNoTracking().Where(x => x.OrgId == Org && x.Kind != "Refund");
+        if (hasOrderFilter) paymentsQ = paymentsQ.Where(x => orderIds.Contains(x.OrderId));
+        var deposits = await paymentsQ.ToListAsync(ct);
 
         decimal EstimateCost(SalesOrder o)
         {
@@ -230,7 +235,9 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
             )).ToList();
 
         // #5 Dealer Allocation & Credit Health
-        var dealerOrders = await db.DealerOrders.AsNoTracking().Include(x => x.Items).Where(x => x.OrgId == Org).ToListAsync(ct);
+        var dealerOrdersQ = db.DealerOrders.AsNoTracking().Include(x => x.Items).Where(x => x.OrgId == Org);
+        if (dealerFilter is not null) dealerOrdersQ = dealerOrdersQ.Where(x => x.DealerCode == dealerFilter);
+        var dealerOrders = await dealerOrdersQ.ToListAsync(ct);
         var dealerAllocations = dealerOrders.GroupBy(x => x.DealerCode)
             .Select(g =>
             {
@@ -264,7 +271,9 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
             }).OrderByDescending(x => x.Gmv).ToList();
 
         // #7 Bank Loan Pipeline
-        var bankLoans = await db.BankLoans.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var bankLoansQ = db.BankLoans.AsNoTracking().Where(x => x.OrgId == Org);
+        if (hasOrderFilter) bankLoansQ = bankLoansQ.Where(x => orderIds.Contains(x.OrderId));
+        var bankLoans = await bankLoansQ.ToListAsync(ct);
         var bankPipeline = bankLoans.GroupBy(x => x.BankCode)
             .Select(g =>
             {
@@ -276,7 +285,9 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
             }).OrderByDescending(x => x.TotalLoanAmount).ToList();
 
         // #8 Tax & E-Invoice TT78 Audit
-        var invoices = await db.Invoices.AsNoTracking().Where(x => x.OrgId == Org).ToListAsync(ct);
+        var invoicesQ = db.Invoices.AsNoTracking().Where(x => x.OrgId == Org);
+        if (hasOrderFilter) invoicesQ = invoicesQ.Where(x => orderIds.Contains(x.OrderId));
+        var invoices = await invoicesQ.ToListAsync(ct);
         var validInvs = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToList();
         var invoicedOrderIds = validInvs.Select(i => i.OrderId).ToHashSet();
         var uninvoiced = deliveredOrders.Where(o => !invoicedOrderIds.Contains(o.Id)).Select(o => o.Code).ToList();
