@@ -685,13 +685,15 @@ app.MapPost("/api/import/orders", async (List<ImportOrderRowDto> rows, AppDbCont
 {
     if (rows is null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu import." });
     int added = 0, skipped = 0;
+    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     foreach (var r in rows)
     {
         if (string.IsNullOrWhiteSpace(r.DealNo) || string.IsNullOrWhiteSpace(r.CustomerName) || string.IsNullOrWhiteSpace(r.Model)) { skipped++; continue; }
-        if (await db.Orders.AnyAsync(o => o.OrgId == tenant.OrgId && o.Code == r.DealNo)) { skipped++; continue; }
+        var code = r.DealNo.Trim().ToUpperInvariant();
+        if (!seen.Add(code) || await db.Orders.AnyAsync(o => o.OrgId == tenant.OrgId && o.Code == code)) { skipped++; continue; }
         db.Orders.Add(new SalesOrder
         {
-            OrgId = tenant.OrgId, Code = r.DealNo.Trim(), CustomerName = r.CustomerName.Trim(), Phone = r.Phone ?? "",
+            OrgId = tenant.OrgId, Code = code, CustomerName = r.CustomerName.Trim(), Phone = r.Phone ?? "",
             Vin = r.Vin, Model = r.Model.Trim(), DealerCode = r.DealerCode ?? "", ListPrice = r.ListPrice,
             Discount = 0, NetPrice = r.ListPrice, Paid = 0, Status = SalesStatus.Draft
         });

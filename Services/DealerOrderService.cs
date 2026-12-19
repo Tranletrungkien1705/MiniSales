@@ -279,15 +279,18 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
 
         var dealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == item.DealerCode);
         var availableCredit = dealer != null ? Math.Max(0m, dealer.CreditLimit - dealer.CurrentReceivable) : decimal.MaxValue;
-        var overCredit = dealer != null && (dealer.IsCreditBlocked || item.TotalAmount > availableCredit);
+        var overCredit = dealer != null && (dealer.IsCreditBlocked || (dealer.CreditLimit > 0 && item.TotalAmount > availableCredit));
 
         item.Status = overCredit ? DealerOrderStatus.CreditHold : DealerOrderStatus.Approved1;
         item.Approved1At = DateTime.Now;
         if (overCredit)
         {
+            var holdReason = dealer!.IsCreditBlocked
+                ? "[CreditHold: đại lý đang bị khóa tín dụng]"
+                : $"[CreditHold: vượt hạn mức khả dụng {availableCredit:N0} đ]";
             item.Remark = string.IsNullOrWhiteSpace(item.Remark)
-                ? $"[CreditHold: vượt hạn mức khả dụng {availableCredit:N0} đ]"
-                : $"{item.Remark} | [CreditHold: vượt hạn mức khả dụng {availableCredit:N0} đ]";
+                ? holdReason
+                : $"{item.Remark} | {holdReason}";
         }
         else if (!string.IsNullOrWhiteSpace(dto?.Remark))
         {

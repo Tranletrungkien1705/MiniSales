@@ -69,8 +69,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (order is null)
             throw new InvalidOperationException($"Không tìm thấy hợp đồng bán xe mã '{dto.OrderCode}'.");
 
-        if (order.Status is SalesStatus.Cancelled or SalesStatus.Closed)
-            throw new InvalidOperationException("Hợp đồng đã đóng/hủy — không thể lập lệnh giao xe.");
+        if (order.Status is SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.Closed or SalesStatus.ReturnRequested or SalesStatus.Returned)
+            throw new InvalidOperationException($"Hợp đồng đang ở trạng thái {order.Status} — không thể lập lệnh giao xe.");
         if (order.Status == SalesStatus.Delivered)
             throw new InvalidOperationException("Hợp đồng đã hoàn thành giao xe trước đó.");
         if (order.Status is SalesStatus.Draft or SalesStatus.Signed)
@@ -289,7 +289,7 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
         if (order is null)
             throw new InvalidOperationException("Không tìm thấy hợp đồng bán xe liên kết.");
 
-        if (order.Status is SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.Closed or SalesStatus.Returned)
+        if (order.Status is SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.Closed or SalesStatus.ReturnRequested or SalesStatus.Returned)
             throw new InvalidOperationException($"Hợp đồng {order.Code} đang ở trạng thái {order.Status} — không thể hoàn tất bàn giao xe.");
 
         if (order.Status != SalesStatus.Paid && order.Paid < order.NetPrice && !order.HasBankGuarantee)
