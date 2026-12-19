@@ -93,9 +93,9 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
             return m is not null ? m.CostPrice : Math.Round(o.ListPrice * 0.82m, 0);
         }
 
-        // Exclude Draft & Cancelled from recognized revenue!
+        // Exclude Draft, Cancelled & Returned from recognized revenue!
         var deliveredOrders = orders.Where(o => o.Status is SalesStatus.Delivered or SalesStatus.Closed).ToList();
-        var activeOrders = orders.Where(o => o.Status is not (SalesStatus.Draft or SalesStatus.Cancelled)).ToList();
+        var activeOrders = orders.Where(o => o.Status is not (SalesStatus.Draft or SalesStatus.Cancelled or SalesStatus.Returned)).ToList();
 
         var netRevenue = deliveredOrders.Sum(o => o.NetPrice);
         var bookedRevenue = activeOrders.Sum(o => o.NetPrice);
@@ -107,7 +107,7 @@ public sealed class BiReportService(AppDbContext db, ITenantContext tenant) : IB
         var grossMarginPct = recExVat > 0 ? Math.Round(grossProfit / recExVat * 100m, 2) : 0m;
         var aov = deliveredOrders.Count > 0 ? Math.Round(netRevenue / deliveredOrders.Count, 0) : 0m;
 
-        var arOrders = orders.Where(o => o.Status != SalesStatus.Cancelled && o.NetPrice > o.Paid).ToList();
+        var arOrders = orders.Where(o => o.Status is not (SalesStatus.Draft or SalesStatus.Cancelled or SalesStatus.Returned) && o.NetPrice > o.Paid).ToList();
         var totalAr = arOrders.Sum(o => o.NetPrice - o.Paid);
         var pendingQuotes = quotes.Count(q => q.Status == QuotationStatus.PendingApproval);
 

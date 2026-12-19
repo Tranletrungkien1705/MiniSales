@@ -383,6 +383,13 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
                 ? $"[Hủy: {reason.Trim()}]"
                 : $"{item.Remark} [Hủy: {reason.Trim()}]";
 
+        if (!string.IsNullOrWhiteSpace(item.Vin))
+        {
+            var mv = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == item.Vin);
+            if (mv != null && string.Equals(mv.UnitStatus, "InDelivery", StringComparison.OrdinalIgnoreCase))
+                mv.UnitStatus = "Reserved";
+        }
+
         AddAudit(item.DeliveryOrderNo, "Cancel", prev, item.Status.ToString(), reason ?? "Hủy lệnh giao xe");
         await db.SaveChangesAsync();
 

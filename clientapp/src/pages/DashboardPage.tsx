@@ -300,7 +300,7 @@ export const DashboardPage: React.FC = () => {
             </thead>
             <tbody>
               {recentOrders.map((o) => (
-                <tr key={o.code} className="clickable" onClick={() => navigate('/orders')}>
+                <tr key={o.code} className="clickable" onClick={() => navigate(`/orders/${encodeURIComponent(o.code)}`)}>
                   <td className="mono">{o.code}</td>
                   <td><strong>{o.customerName}</strong></td>
                   <td>{o.model}</td>
