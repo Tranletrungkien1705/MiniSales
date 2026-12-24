@@ -110,8 +110,9 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .SetIsOriginAllowed(origin =>
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-        return u.Host == "localhost" || u.Host == "127.0.0.1"
-            || (u.Scheme == "https" && (u.Host == "onrender.com" || u.Host.EndsWith(".onrender.com")));
+        // Không app nào gọi chéo sang đây kèm cookie: chỉ nhận đúng host của app; localhost cho máy phát triển.
+        if (u.Host is "localhost" or "127.0.0.1") return !builder.Environment.IsProduction();
+        return u.Scheme == "https" && u.Host == "minisales-v2.onrender.com";
     })
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -157,6 +158,7 @@ FleetObs.ReportLicense(ssoAuthority, "minisales");
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(AccountGate.InvokeAsync);
 
 app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
 {

@@ -102,7 +102,9 @@ public class EnterpriseFlowAndMasterTests : IClassFixture<ExportWebApplicationFa
             Assert.Contains("<TgTTTBChu>", xml!);
 
             var val = J(await sales.ValidateTt78Async(invNo));
-            Assert.True(val.GetProperty("allPassed").GetBoolean());
+            // 10 tiêu chí nội dung đạt; chữ ký số và mã cơ quan thuế chưa có vì app chưa nối cổng
+            Assert.Equal(10, val.GetProperty("passedCount").GetInt32());
+            Assert.All(val.GetProperty("checks").EnumerateArray(), c => Assert.Equal(c.GetProperty("id").GetInt32() <= 10, c.GetProperty("passed").GetBoolean()));
 
             // Close Order
             var closed = J(await sales.CloseOrderAsync(orderCode));

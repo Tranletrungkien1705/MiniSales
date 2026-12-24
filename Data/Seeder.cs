@@ -754,8 +754,6 @@ public static class Seeder
                     Model = ord.Model, Vin = ord.Vin, VatRate = rate, Subtotal = sub, VatAmount = vat,
                     TotalAmount = ord.NetPrice, TemplateCode = "1", SeriesCode = "C26TAA",
                     AmountInWords = VietnameseMoneyHelper.ReadAmount(ord.NetPrice),
-                    IsSignedXml = true, CqtCode = "M1-26-" + iv.InvoiceNo,
-                    LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{iv.InvoiceNo}",
                     Status = InvoiceStatus.Issued, IssuedAt = ord.DeliveredAt ?? now.AddDays(-5)
                 };
                 inv.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(inv);

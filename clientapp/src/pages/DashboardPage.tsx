@@ -44,7 +44,7 @@ export const DashboardPage: React.FC = () => {
     { label: 'Đang giao xe', unit: 'lệnh', to: '/delivery-orders', type: 'suv', color: '#f4f2ee', count: stats?.doPending },
     { label: 'Đã giao tháng này', unit: 'xe', to: '/delivery-orders', type: 'sedan', color: '#a8372e', count: stats?.deliveredMonth },
   ], [stats]);
-  const scene = useMemo(() => ({ cars: stats ? field.map(({ type, color, count }) => ({ type, color, count })) : [] }), [field, stats]);
+  const scene = useMemo(() => ({ cars: stats ? field.map(({ type, color, count, label }) => ({ type, color, count, label })) : [] }), [field, stats]);
   const items = field.map((f) => ({ label: f.label, note: f.count == null ? '' : `${f.count} ${f.unit}` }));
 
   const byModel: { model: string; count: number; revenue: number }[] = (stats?.byModel || []).slice(0, 6);

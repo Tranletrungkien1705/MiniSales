@@ -6,10 +6,9 @@ import { ModalBackdrop } from './BackdropModal';
 interface XmlTt78ModalProps {
   invoiceNo: string | null;
   onClose: () => void;
-  onUpdated?: () => void;
 }
 
-export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose, onUpdated }) => {
+export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose }) => {
   const { openLogin, showFlash } = useAuth();
   const [xml, setXml] = useState('');
   const [validation, setValidation] = useState<{
@@ -36,22 +35,6 @@ export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose, 
   }, [invoiceNo, openLogin, showFlash]);
 
   if (!invoiceNo) return null;
-
-  const handleSendHilo = async () => {
-    try {
-      const r = await apiFetch<any>(
-        `/api/v1/invoices/${encodeURIComponent(invoiceNo)}/send-hilo`,
-        { method: 'POST' },
-        () => openLogin()
-      );
-      showFlash(true, `Đã ký số XAdES-BES & đẩy Hilo CQT (${r.cqtCode})`);
-      const val = await apiFetch<any>(`/api/v1/invoices/${encodeURIComponent(invoiceNo)}/validate-tt78`, { method: 'POST' }, () => openLogin());
-      setValidation(val);
-      onUpdated?.();
-    } catch (e: any) {
-      showFlash(false, e.message);
-    }
-  };
 
   return (
     <ModalBackdrop className="modal-bg" onClose={onClose}>
@@ -90,15 +73,13 @@ export const XmlTt78Modal: React.FC<XmlTt78ModalProps> = ({ invoiceNo, onClose, 
           )}
         </div>
         <div className="modal-foot">
+          <span className="muted" style={{ marginRight: 'auto' }}>Chưa gửi cơ quan thuế. Tải XML để phát hành trên phần mềm hóa đơn.</span>
           <button
             type="button"
             className="btn ghost sm"
             onClick={() => downloadBinary(`/api/v1/invoices/${encodeURIComponent(invoiceNo)}/xml`, `${invoiceNo}-tt78.xml`, () => openLogin())}
           >
             Tải file .XML
-          </button>
-          <button type="button" className="btn teal sm" onClick={handleSendHilo}>
-            Ký XAdES-BES & Đẩy Hilo CQT
           </button>
         </div>
       </div>

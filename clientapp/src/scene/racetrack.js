@@ -1,5 +1,5 @@
 // Noon on the main straight: one car per selling stage, its door number is the real count, the order on the road is the order of the stages.
-// data: { cars: [{ type, color, count }] } (up to six, the last one leads and is nearest to a sale)
+// data: { cars: [{ type, color, count, label }] } (up to six, the last one leads and is nearest to a sale)
 import {
   BoxGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Color, SphereGeometry, Sprite, SpriteMaterial,
 } from 'three';
@@ -67,6 +67,8 @@ export function build({ scene, camera, gl, key, redraw }) {
   /* the field */
   const puff = paint(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const number = (n, ink) => paint(256, 256, (g) => { g.beginPath(); g.arc(128, 128, 122, 0, 7); g.fillStyle = '#fbf8f1'; g.fill(); g.fillStyle = ink; g.font = `800 ${n > 99 ? 118 : 168}px "Saira Variable", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 128, 140); });
+  // stage name: above the far cars, on the road in front of the near ones, so no pill hides a door number
+  const pill = (text) => paint(512, 84, (g) => { g.font = '650 48px "Saira Variable", sans-serif'; const w = g.measureText(text).width + 48; g.fillStyle = 'rgba(28,26,25,.86)'; g.beginPath(); g.roundRect(256 - w / 2, 2, w, 80, 12); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 46); });
   const field = PLACE.map(([x, z], i) => { const g = new Group(); g.userData.i = i; track.add(g); const smoke = Array.from({ length: 5 }, () => { const s = new Sprite(new SpriteMaterial({ map: puff, color: '#f1e8dc', transparent: true, opacity: 0, depthWrite: false })); g.add(s); return s; }); const reach = new Mesh(new BoxGeometry(4.8, 1.5, 2.2).translate(0, 0.75, 0), new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); g.add(reach); return { g, x, z, smoke, up: 0, shown: '', body: null, off: rnd() * 9, live: 0 }; });
   let run = 0; const narrow = () => camera.aspect < 1.4;
 
@@ -78,6 +80,7 @@ export function build({ scene, camera, gl, key, redraw }) {
         f.live = one.count > 0 ? 1 : 0; const body = car(one.type, one.color, 0.7); f.body = new Group(); f.body.add(body); f.g.add(f.body); if (one.count == null) return;
         const plate = new MeshStandardMaterial({ map: number(one.count, '#1c1a19'), transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4 }); const W = { sedan: 1.84, suv: 1.92, hatch: 1.76, pickup: 1.9 }[one.type] || 1.84;
         const side = new Mesh(new PlaneGeometry(0.92, 0.92), plate); side.position.set(0.05, 0.72, W / 2 + 0.035); side.rotation.x = -0.05; f.body.add(side); const lid = new Mesh(new PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2), plate); lid.position.set(1.42, one.type === 'suv' || one.type === 'pickup' ? 1.16 : 1.0, 0); lid.rotation.z = -0.13; f.body.add(lid);
+        if (one.label) { const tag = new Sprite(new SpriteMaterial({ map: pill(one.label), transparent: true, depthTest: false })); const k = (narrow() ? 1.6 : 1) * (f.z < 0 ? 1.2 : 1); tag.scale.set(3.9 * k, 0.64 * k, 1); tag.renderOrder = 5; tag.position.set(0, f.z < 0 ? 2.15 : 0.1, f.z < 0 ? 0 : 2.5); f.body.add(tag); }
       });
     },
     update(t, dt, { open, live, mouse, ground }) {

@@ -483,27 +483,12 @@ export const OrderDetailPage: React.FC = () => {
         },
         () => openLogin()
       );
-      showFlash(true, `Đã phát hành HĐĐT TT78 ${r.invoiceNo}`);
+      showFlash(true, `Đã lập hóa đơn ${r.invoiceNo}. Chưa gửi cơ quan thuế.`);
       await loadDetail();
     } catch (err: any) {
       showFlash(false, err.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleSendHilo = async () => {
-    if (!detail?.invoiceNo) return;
-    try {
-      const r = await apiFetch<any>(
-        `/api/v1/invoices/${encodeURIComponent(detail.invoiceNo)}/send-hilo`,
-        { method: 'POST' },
-        () => openLogin()
-      );
-      showFlash(true, `Đã ký số XAdES-BES & đẩy Hilo CQT (${r.cqtCode})`);
-      await loadXml(detail.invoiceNo);
-    } catch (e: any) {
-      showFlash(false, e.message);
     }
   };
 
@@ -1265,7 +1250,7 @@ export const OrderDetailPage: React.FC = () => {
                   <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
                     <div>
                       <strong className="mono" style={{ fontSize: 15 }}>{detail.invoiceNo}</strong>
-                      <div className="muted">Đã phát hành cho đơn {detail.code}</div>
+                      <div className="muted">Đã lập cho đơn {detail.code}. Chưa gửi cơ quan thuế, tải XML để phát hành trên phần mềm hóa đơn.</div>
                     </div>
                     <div className="row">
                       <button
@@ -1275,7 +1260,6 @@ export const OrderDetailPage: React.FC = () => {
                       >
                         Tải .XML
                       </button>
-                      <button type="button" className="btn xs teal" onClick={handleSendHilo}>Ký XAdES-BES &amp; Đẩy Hilo CQT</button>
                     </div>
                   </div>
                   {xmlLoading ? (
@@ -1314,7 +1298,7 @@ export const OrderDetailPage: React.FC = () => {
                       <input required value={invForm.address} onChange={(e) => setInvForm({ ...invForm, address: e.target.value })} placeholder="Nhập địa chỉ xuất hóa đơn..." />
                     </div>
                     <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
-                      <button type="submit" className="btn sm teal" disabled={saving}>Phát hành HĐĐT TT78</button>
+                      <button type="submit" className="btn sm teal" disabled={saving}>Lập hóa đơn TT78</button>
                     </div>
                   </form>
                 </div>

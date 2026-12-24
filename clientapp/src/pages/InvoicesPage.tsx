@@ -159,7 +159,7 @@ export const InvoicesPage: React.FC = () => {
         rowKey={(r) => r.invoiceNo}
       />
 
-      <XmlTt78Modal invoiceNo={xmlInv} onClose={() => setXmlInv(null)} onUpdated={() => void load(page, pageSize)} />
+      <XmlTt78Modal invoiceNo={xmlInv} onClose={() => setXmlInv(null)} />
 
       {cancelModal && (
         <ModalBackdrop className="modal-bg" onClose={() => setCancelModal(null)}>

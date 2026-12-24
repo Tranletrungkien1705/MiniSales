@@ -1447,15 +1447,13 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             Subtotal = sub, VatAmount = vatAmt, TotalAmount = totalAmt,
             TemplateCode = series?.TemplateCode ?? "1", SeriesCode = seriesCode,
             AmountInWords = VietnameseMoneyHelper.ReadAmount(totalAmt),
-            IsSignedXml = true, CqtCode = "M1-26-" + invNo,
-            LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{invNo}",
             ActionType = "Original",
             Status = InvoiceStatus.Issued, IssuedAt = DateTime.Now,
             Items = invItems
         };
         inv.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(inv);
         db.Invoices.Add(inv);
-        AddAudit("SalesInvoice", invNo, "Issue", null, inv.Status.ToString(), "accountant", $"Xuất HĐĐT TT78 ({seriesCode}) cho {o.Code}, VAT {vatRate}%");
+        AddAudit("SalesInvoice", invNo, "Issue", null, inv.Status.ToString(), "accountant", $"Lập HĐĐT TT78 ({seriesCode}) cho {o.Code}, VAT {vatRate}%. Chưa gửi cơ quan thuế.");
         await db.SaveChangesAsync();
         return new { inv.InvoiceNo, inv.OrderCode, inv.VatRate, inv.Subtotal, inv.VatAmount, inv.TotalAmount, inv.AmountInWords, inv.CqtCode, inv.SeriesCode, status = inv.Status.ToString(), inv.IssuedAt };
     }
@@ -1504,8 +1502,6 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
                 Subtotal = newSub, VatAmount = newVat, TotalAmount = newTotal,
                 TemplateCode = orig.TemplateCode, SeriesCode = orig.SeriesCode,
                 AmountInWords = VietnameseMoneyHelper.ReadAmount(newTotal),
-                IsSignedXml = true, CqtCode = "M1-26-" + newInvNo,
-                LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{newInvNo}",
                 ActionType = isReplace ? "Replace" : "Adjust",
                 RefInvoiceNo = orig.InvoiceNo, MinuteNo = minuteNo,
                 AdjustmentNote = $"{(isReplace ? "Thay thế" : "Điều chỉnh")} cho HĐ {orig.InvoiceNo} theo BB {minuteNo}: {dto.Reason}",
@@ -1571,13 +1567,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (inv is null) return null;
         if (inv.Status == InvoiceStatus.Cancelled)
             throw new InvalidOperationException($"Hóa đơn {inv.InvoiceNo} đã hủy — không thể đẩy Hilo CQT.");
-        inv.IsSignedXml = true;
-        inv.CqtCode ??= "M1-26-" + inv.InvoiceNo;
-        inv.LookupUrl = $"https://hoadon.hilo.com.vn/lookup/{inv.InvoiceNo}";
-        inv.XmlContent = InvoiceXmlBuilder.BuildTt78Xml(inv);
-        AddAudit("SalesInvoice", inv.InvoiceNo, "SendHiloCqt", inv.Status.ToString(), inv.Status.ToString(), "accountant", $"Đẩy CQT Hilo thành công: {inv.CqtCode}");
-        await db.SaveChangesAsync();
-        return new { inv.InvoiceNo, inv.CqtCode, inv.LookupUrl, inv.IsSignedXml, status = "AcceptedByCqt" };
+        // shortcut: app chưa có cổng TVAN, không tự sinh chữ ký hay mã cơ quan thuế; khi nối cổng thật thì ghi mã cổng trả về.
+        throw new InvalidOperationException($"Chưa nối cổng hóa đơn điện tử nên hóa đơn {inv.InvoiceNo} chưa được ký số và chưa gửi cơ quan thuế. Tải file XML và phát hành trên phần mềm hóa đơn của bạn.");
     }
 
     public async Task<object?> CancelInvoiceAsync(string invoiceNo, string reason)

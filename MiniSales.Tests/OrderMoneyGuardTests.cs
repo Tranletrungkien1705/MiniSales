@@ -90,7 +90,13 @@ public sealed class OrderMoneyGuardTests : IAsyncLifetime
         await _svc.PayAsync(code, "Payment", 500_000_000m, "P1");
         await Assert.ThrowsAsync<InvalidOperationException>(() => _svc.IssueInvoiceAsync(code, new IssueInvoiceDto(null, null, 10m, null, [new IssueInvoiceItemDto("Xe", "Chiếc", 1, 1_000m, 10m)])));
         var no = J(await _svc.IssueInvoiceAsync(code, null)).GetProperty("InvoiceNo").GetString()!;
-        await _svc.HandleInvoiceNd70Async(no, new InvoiceNd70Dto("Replace", "Sai tên"));
+        var made = await _db.Invoices.AsNoTracking().SingleAsync(i => i.InvoiceNo == no);
+        Assert.False(made.IsSignedXml);
+        Assert.Null(made.CqtCode); // chưa nối cổng thuế thì không được có mã cơ quan thuế
+        Assert.Null(made.LookupUrl);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _svc.SendHiloAsync(no));
+        var child = J(await _svc.HandleInvoiceNd70Async(no, new InvoiceNd70Dto("Replace", "Sai tên"))).GetProperty("newInvoiceNo").GetString()!;
+        Assert.Contains("CHUA-CAP-MA", await _svc.GetInvoiceXmlAsync(child));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _svc.HandleInvoiceNd70Async(no, new InvoiceNd70Dto("Replace", "Sai tên")));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _svc.CancelInvoiceAsync(no, "Hủy"));
     }
