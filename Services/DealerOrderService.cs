@@ -351,10 +351,14 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
 
         item.TotalQuantity = item.Items.Sum(i => i.ApprovedQuantity);
         item.TotalAmount = item.Items.Sum(i => i.TotalAmount);
+        if (item.TotalQuantity <= 0) throw new InvalidOperationException($"Đơn hàng {item.OrderNo} không còn xe nào được duyệt.");
+        var dealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == item.DealerCode);
+        // Đơn khác của đại lý có thể đã dùng hết hạn mức sau khi đơn này qua cấp 1.
+        if (dealer is { CreditLimit: > 0 } && item.Remark?.Contains("[CreditOverride") != true && (dealer.IsCreditBlocked || item.TotalAmount > dealer.CreditLimit - dealer.CurrentReceivable))
+            throw new InvalidOperationException($"Đại lý {item.DealerCode} chỉ còn hạn mức {Math.Max(0m, dealer.CreditLimit - dealer.CurrentReceivable):N0} đ, đơn này {item.TotalAmount:N0} đ. Thu bớt nợ hoặc duyệt lại hạn mức.");
         item.Status = DealerOrderStatus.Approved2;
         item.Approved2At = DateTime.Now;
 
-        var dealer = await db.MasterDealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == item.DealerCode);
         if (dealer != null) dealer.CurrentReceivable += item.TotalAmount;
 
         AddAudit(item.OrderNo, "Approve2", "Approved1", "Approved2", $"Chốt duyệt C2: {item.TotalQuantity} xe ({item.TotalAmount:N0} đ)");
@@ -381,6 +385,10 @@ public sealed class DealerOrderService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần chọn ít nhất 1 số khung VIN phân bổ.");
 
         var normVins = vins.Select(v => v.Trim().ToUpperInvariant()).Where(v => v.Length > 0).Distinct().ToList();
+        if (normVins.Count == 0 || normVins.Count > item.TotalQuantity)
+            throw new InvalidOperationException($"Đơn {item.OrderNo} được duyệt {item.TotalQuantity} xe, không thể phân bổ {normVins.Count} số khung.");
+        var taken = await db.Orders.Where(o => o.OrgId == Org && o.Vin != null && normVins.Contains(o.Vin) && o.Status != SalesStatus.Cancelled && o.Status != SalesStatus.Returned).Select(o => o.Vin).FirstOrDefaultAsync();
+        if (taken is not null) throw new InvalidOperationException($"VIN {taken} đang gắn với một đơn bán lẻ.");
         var stockVins = await db.MasterVinUnits.Where(v => v.OrgId == Org && normVins.Contains(v.Vin)).ToListAsync();
         foreach (var v in stockVins)
         {

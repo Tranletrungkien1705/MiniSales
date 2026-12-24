@@ -1,48 +1,64 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Car, CheckCircle2, Clock, DollarSign, FileText, TrendingUp, Users } from 'lucide-react';
-import { apiFetch, downloadBinary, fmtM, fmtMoney, fmtDT } from '../api/client';
+import { apiFetch, downloadBinary, fmtDT, fmtM, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
-import { VinaPageExportProvider, VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js';
+import { VinaScene } from '../scene/VinaScene.jsx';
+import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js';
+
+const loadScene = () => import('../scene/racetrack.js');
+
+/** Mỗi mảng tự tải: hỏng mảng nào báo ở mảng đó. */
+function useFeed(url: string) {
+  const { openLogin } = useAuth();
+  const [feed, setFeed] = useState<{ data: any; error: string }>({ data: null, error: '' });
+  const reload = useCallback(() => {
+    setFeed((f) => ({ ...f, error: '' }));
+    apiFetch(url, {}, () => openLogin()).then((data) => setFeed({ data, error: '' })).catch((e: Error) => setFeed((f) => ({ ...f, error: e.message })));
+  }, [url, openLogin]);
+  useEffect(() => { reload(); }, [reload]);
+  return { ...feed, reload };
+}
+const Retry: React.FC<{ feed: { error: string; reload: () => void } }> = ({ feed }) =>
+  feed.error ? <p className="dn-err" role="alert">Chưa tải được: {feed.error} <button type="button" onClick={feed.reload}>Thử lại</button></p> : null;
+const Num: React.FC<{ v: any }> = ({ v }) => (v == null ? <i className="dn-wait" aria-label="Đang tải" /> : <>{v}</>);
 
 export const DashboardPage: React.FC = () => {
-  const { openLogin, showFlash } = useAuth();
+  const { openLogin } = useAuth();
   const navigate = useNavigate();
-  const [stats, setStats] = useState<any>(null);
-  const [doStats, setDoStats] = useState<any>(null);
-  const [dealerStats, setDealerStats] = useState<any>(null);
-  const [recentOrders, setRecentOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const main = useFeed('/api/stats');
+  const recent = useFeed('/api/orders?page=1&pageSize=6');
+  const stats = main.data;
 
   useVinaPageExport({
-    title: 'Tổng quan Điều hành Bán hàng O2C',
+    title: 'Tổng quan bán hàng',
     onExportExcel: () => downloadBinary('/api/v1/export/sales.xlsx', 'minisales-bao-cao-ban-hang.xlsx', () => openLogin()),
     onExportPdf: () => downloadBinary('/api/v1/export/sales.pdf', 'minisales-bao-cao-ban-hang.pdf', () => openLogin()),
   }, [openLogin]);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      apiFetch('/api/stats', {}, () => openLogin()),
-      apiFetch('/api/delivery-orders/stats', {}, () => openLogin()),
-      apiFetch('/api/dealer-orders/stats', {}, () => openLogin()),
-      apiFetch('/api/orders?page=1&pageSize=8', {}, () => openLogin()),
-    ])
-      .then(([s, d, dl, ord]) => {
-        setStats(s);
-        setDoStats(d);
-        setDealerStats(dl);
-        setRecentOrders(ord.items || []);
-      })
-      .catch((e: Error) => showFlash(false, e.message))
-      .finally(() => setLoading(false));
-  }, [openLogin, showFlash]);
+  const field = useMemo(() => [
+    { label: 'Khách đang theo', unit: 'khách', to: '/leads', type: 'hatch', color: '#e7e2d8', count: stats?.leadsActive },
+    { label: 'Hợp đồng chờ chốt', unit: 'hợp đồng', to: '/contracts', type: 'sedan', color: '#1d4c96', count: stats?.contractsPending },
+    { label: 'Đã đặt cọc', unit: 'đơn', to: '/orders', type: 'suv', color: '#d9a126', count: stats?.deposited },
+    { label: 'Đã thu đủ tiền', unit: 'đơn', to: '/orders', type: 'pickup', color: '#3f6b52', count: stats?.paid },
+    { label: 'Đang giao xe', unit: 'lệnh', to: '/delivery-orders', type: 'suv', color: '#f4f2ee', count: stats?.doPending },
+    { label: 'Đã giao tháng này', unit: 'xe', to: '/delivery-orders', type: 'sedan', color: '#a8372e', count: stats?.deliveredMonth },
+  ], [stats]);
+  const scene = useMemo(() => ({ cars: stats ? field.map(({ type, color, count }) => ({ type, color, count })) : [] }), [field, stats]);
+  const items = field.map((f) => ({ label: f.label, note: f.count == null ? '' : `${f.count} ${f.unit}` }));
 
-  if (loading) return <div className="card muted">Đang tải dữ liệu điều hành...</div>;
-
-  const byModel: { model: string; count: number; revenue: number }[] = stats?.byModel || [];
+  const byModel: { model: string; count: number; revenue: number }[] = (stats?.byModel || []).slice(0, 6);
   const maxRev = Math.max(1, ...byModel.map((m) => m.revenue));
+  const months: { month: string; count: number; revenue: number }[] = stats?.months || [];
+  const maxMonth = Math.max(1, ...months.map((m) => m.revenue));
+  const todo = (stats ? [
+    [stats.pendingQuoteApprovals, 'báo giá chờ duyệt giảm giá', '/approvals'],
+    [stats.dealerCreditHold, 'đơn đại lý chờ duyệt hạn mức', '/approvals'],
+    [stats.ordersAwaitingVin, 'đơn chưa có xe', '/vin-allocation'],
+    [stats.vinsPdiFailed, 'xe chưa đạt kiểm tra trước giao', '/masters/vins'],
+    [stats.bankLoansOpen, 'hồ sơ vay chưa giải ngân', '/bank-loans'],
+    [stats.openSlaAlerts, 'cảnh báo quá hạn', '/sla-alerts'],
+  ] : []).filter(([n]) => (n as number) > 0) as [number, string, string][];
 
   const approvePending = (stats?.pendingQuoteApprovals || 0) + (stats?.dealerCreditHold || 0);
   const vinPending = (stats?.ordersAwaitingVin || 0) + (stats?.vinsPdiFailed || 0);
@@ -152,169 +168,82 @@ export const DashboardPage: React.FC = () => {
   ];
 
   return (
-    <div>
-      <VinaWorkflowMap
-        title="Luồng Nghiệp vụ Bán xe Ô tô O2C (7 Bước Chuẩn Enterprise)"
-        subtitle="Theo dõi số lượng hồ sơ sống theo từng khâu · Lọc theo vai trò hoặc bấm 1 lần để vào đúng màn hình xử lý."
-        steps={workflowSteps}
-        activeStepId="B1"
-        onSelectStep={(step: any) => step?.route && navigate(step.route)}
-      />
-
-      <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <strong style={{ fontSize: 15 }}>Trung tâm Điều hành Lead-to-Cash &amp; Phân phối Đại lý</strong>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Lead → Qualified → Báo giá (Guard CK &gt;10%) → HĐMB → Đơn bán → DO/VIN → Hóa đơn TT78 → Đóng hồ sơ
+    <div className="dn" data-dash="dai-ngang">
+      <section className="dn-top" aria-label="Các chặng bán hàng">
+        <VinaScene load={loadScene} data={scene} items={items} onPick={(i) => navigate(field[i].to)} label="Số hồ sơ ở từng chặng bán" />
+        <div className="dn-hero">
+          <h1>Doanh số tháng</h1>
+          <strong className="dn-big"><Num v={stats && fmtM(stats.revenueMonth).replace(' tr', '')} />{stats && <small> triệu đồng</small>}</strong>
+          <Retry feed={main} />
+          <div className="dn-act">
+            <button type="button" className="dn-cta" onClick={() => navigate('/orders/new')}>Lập đơn bán xe</button>
+            <button type="button" className="dn-link" onClick={() => navigate('/leads')}>Khách hàng tiềm năng</button>
           </div>
         </div>
-        <div className="row">
-          <button type="button" className="btn sm ghost" onClick={() => navigate('/reports/bi')}>
-            Mở Báo cáo BI →
-          </button>
-        </div>
-      </div>
+      </section>
 
-      <div className="kpi-grid">
-        <div className="kpi" onClick={() => navigate('/orders')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Doanh thu đã bàn giao</span>
-            <span className="kpi-icon"><DollarSign size={16} /></span>
-          </div>
-          <div className="kpi-val">{fmtM(stats?.revenueDelivered)}</div>
-          <div className="kpi-sub">{stats?.delivered || 0} xe đã giao / đóng hồ sơ</div>
-        </div>
+      <section className="dn-red" aria-label="Tình hình chung">
+        <dl>
+          <div><dt>Còn phải thu</dt><dd><Num v={stats && fmtM(stats.totalReceivable)} /></dd></div>
+          <div><dt>Xe sẵn trong kho</dt><dd><Num v={stats?.vinsAvailable} /></dd></div>
+          <div><dt>Báo giá đã lập</dt><dd><Num v={stats?.quotations} /></dd></div>
+          <div><dt>Tổng xe đã giao</dt><dd><Num v={stats?.delivered} /></dd></div>
+        </dl>
+      </section>
 
-        <div className="kpi" onClick={() => navigate('/orders')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Công nợ phải thu (AR)</span>
-            <span className="kpi-icon"><Clock size={16} /></span>
-          </div>
-          <div className="kpi-val">{fmtM(stats?.totalReceivable)}</div>
-          <div className="kpi-sub">Đặt cọc: {stats?.deposited || 0} · Đủ tiền: {stats?.paid || 0}</div>
-        </div>
+      <section className="dn-band" aria-label="Doanh số 12 tháng">
+        <h2>Mười hai tháng gần nhất</h2>
+        <ol className="dn-months">
+          {months.map((m, i) => (
+            <li key={m.month} className={i === months.length - 1 ? 'is-now' : ''} style={{ '--h': `${m.revenue ? Math.max(3, (m.revenue / maxMonth) * 100) : 0}%` } as React.CSSProperties}>
+              <b>{m.revenue ? fmtM(m.revenue).replace(' tr', '') : ''}</b><i /><span>T{Number(m.month.slice(5))}</span>
+            </li>
+          ))}
+        </ol>
+        {months.length > 0 && <p className="dn-unit">Triệu đồng, tính theo ngày giao xe</p>}
+      </section>
 
-        <div className="kpi" onClick={() => navigate('/leads')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Phễu Lead → Báo giá</span>
-            <span className="kpi-icon"><Users size={16} /></span>
-          </div>
-          <div className="kpi-val">{stats?.leads || 0} / {stats?.quotations || 0}</div>
-          <div className="kpi-sub">{stats?.pendingQuoteApprovals || 0} báo giá chờ duyệt CK &gt;10%</div>
-        </div>
+      <section className="dn-band dn-sand" aria-label="Dòng xe bán chạy">
+        <h2>Dòng xe đang dẫn đầu</h2>
+        {stats && !byModel.length && <p className="dn-none">Chưa có đơn nào được xác nhận.</p>}
+        <ol className="dn-lanes">
+          {byModel.map((m) => (
+            <li key={m.model} style={{ '--w': `${Math.max(4, (m.revenue / maxRev) * 100)}%` } as React.CSSProperties}>
+              <strong>{m.model}</strong><i><b>{m.count} xe</b></i><span>{fmtM(m.revenue)}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-        <div className="kpi" onClick={() => navigate('/delivery-orders')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Lệnh giao xe (DO)</span>
-            <span className="kpi-icon"><Car size={16} /></span>
-          </div>
-          <div className="kpi-val">{doStats?.total || 0}</div>
-          <div className="kpi-sub">Chờ duyệt: {doStats?.pending || 0} · Đã duyệt: {doStats?.approved || 0}</div>
-        </div>
+      <section className="dn-band" aria-label="Việc cần xử lý">
+        <h2>Cần xử lý</h2>
+        {stats && !todo.length && <p className="dn-none">Không còn việc tồn.</p>}
+        <ul className="dn-todo">{todo.map(([n, text, to]) => <li key={text}><button type="button" onClick={() => navigate(to)}><b>{n}</b><span>{text}</span></button></li>)}</ul>
+      </section>
 
-        <div className="kpi" onClick={() => navigate('/dealer-orders')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Đơn Đại lý B2B (C2)</span>
-            <span className="kpi-icon"><TrendingUp size={16} /></span>
-          </div>
-          <div className="kpi-val">{fmtM(dealerStats?.totalAmount)}</div>
-          <div className="kpi-sub">Chốt C2: {dealerStats?.approved2 || 0} / {dealerStats?.total || 0} đơn</div>
-        </div>
+      <section className="dn-band dn-sand" aria-label="Đơn bán gần nhất">
+        <header><h2>Đơn bán gần nhất</h2><button type="button" className="dn-link" onClick={() => navigate('/orders')}>Mở tất cả đơn</button></header>
+        <Retry feed={recent} />
+        {recent.data && !recent.data.items?.length && <p className="dn-none">Chưa có đơn bán nào.</p>}
+        <ul className="dn-orders">
+          {(recent.data?.items || []).map((o: any) => (
+            <li key={o.code}><button type="button" onClick={() => navigate(`/orders/${encodeURIComponent(o.code)}`)}>
+              <span><strong>{o.customerName}</strong><small>{o.model}</small></span>
+              <span><b>{fmtMoney(o.netPrice)}</b><small>Đã thu {fmtMoney(o.paid)}</small></span>
+              <StatusBadge status={o.status} /><time dateTime={o.createdAt}>{fmtDT(o.createdAt)}</time>
+            </button></li>
+          ))}
+        </ul>
+      </section>
 
-        <div className="kpi" onClick={() => navigate('/invoices')}>
-          <div className="kpi-top">
-            <span className="kpi-label">HĐĐT TT78 &amp; HĐMB</span>
-            <span className="kpi-icon"><CheckCircle2 size={16} /></span>
-          </div>
-          <div className="kpi-val">{stats?.invoices || 0} / {stats?.contracts || 0}</div>
-          <div className="kpi-sub">Hóa đơn đã phát hành / HĐMB</div>
-        </div>
-      </div>
-
-      <div className="charts-grid">
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Doanh số xác nhận theo Dòng xe (Loại trừ Nháp &amp; Hủy)</h3>
-            <span className="muted">Đơn vị: VNĐ</span>
-          </div>
-          {byModel.length === 0 ? (
-            <div className="muted">Chưa có dữ liệu dòng xe.</div>
-          ) : (
-            <svg width="100%" height={Math.max(200, byModel.slice(0, 8).length * 32)} viewBox={`0 0 600 ${Math.max(200, byModel.slice(0, 8).length * 32)}`}>
-              {byModel.slice(0, 8).map((m, i) => {
-                const y = i * 32 + 8;
-                const w = Math.max(12, Math.round((m.revenue / maxRev) * 320));
-                return (
-                  <g key={m.model} transform={`translate(0, ${y})`}>
-                    <text x="0" y="16" fontSize="11.5" fill="#334155" fontWeight="600">
-                      {m.model.length > 24 ? m.model.slice(0, 23) + '…' : m.model}
-                    </text>
-                    <rect x="175" y="4" width={w} height="18" rx="4" fill="#1d4ed8" opacity="0.88" />
-                    <text x={182 + w} y="16" fontSize="11" fill="#0f172a" fontWeight="700">
-                      {fmtM(m.revenue)} ({m.count} xe)
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Truy cập nhanh Danh mục &amp; Nghiệp vụ</h3>
-          </div>
-          <div className="form-grid" style={{ gap: 10 }}>
-            <button type="button" className="btn ghost" onClick={() => navigate('/leads')}><Users size={15} /> Quản lý Lead</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/quotations')}><FileText size={15} /> Báo giá &amp; Duyệt CK</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/contracts')}><FileText size={15} /> Hợp đồng mua bán</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/customers')}>Master Khách hàng</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/models')}>Master Dòng xe</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/dealers')}>Master Đại lý</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/sales-reps')}>Master TVBH &amp; HH</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/price-rules')}>Master Bảng giá</button>
-            <button type="button" className="btn ghost" onClick={() => navigate('/masters/vins')}>Master Kho VIN</button>
-          </div>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h3 className="card-title">Hợp đồng bán hàng gần nhất</h3>
-          <button type="button" className="btn xs ghost" onClick={() => navigate('/orders')}>Xem tất cả →</button>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Mã HĐ</th>
-                <th>Khách hàng</th>
-                <th>Dòng xe</th>
-                <th>Đại lý / Kênh</th>
-                <th>VIN</th>
-                <th className="right">Giá trị ròng</th>
-                <th className="right">Đã thu</th>
-                <th>Trạng thái</th>
-                <th>Ngày tạo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentOrders.map((o) => (
-                <tr key={o.code} className="clickable" onClick={() => navigate(`/orders/${encodeURIComponent(o.code)}`)}>
-                  <td className="mono">{o.code}</td>
-                  <td><strong>{o.customerName}</strong></td>
-                  <td>{o.model}</td>
-                  <td>{o.dealerCode} · <span className="muted">{o.channel}</span></td>
-                  <td className="mono">{o.vin || '—'}</td>
-                  <td className="right tnum">{fmtMoney(o.netPrice)}</td>
-                  <td className="right tnum">{fmtMoney(o.paid)}</td>
-                  <td><StatusBadge status={o.status} /></td>
-                  <td className="muted">{fmtDT(o.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className="dn-flow">
+        <VinaWorkflowMap
+          title="Quy trình bán xe, 7 bước"
+          subtitle="Từ khách quan tâm đến bàn giao xe."
+          steps={workflowSteps}
+          activeStepId="B1"
+          onSelectStep={(step: any) => step?.route && navigate(step.route)}
+        />
       </div>
     </div>
   );

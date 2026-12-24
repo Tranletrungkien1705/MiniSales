@@ -46,6 +46,8 @@ builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = conn;
     opts.SystemCode = "MiniSales";
+    // Các POST này chỉ tính và xuất tệp, không ghi dữ liệu.
+    opts.ReadOnlyPostPaths = ["/api/v1/export/table.xlsx", "/api/v1/export/table.pdf"];
     opts.Persona = new VinaCopilotPersona(
         BotName: "SalesCopilot",
         SystemCode: "MiniSales",
@@ -132,6 +134,7 @@ if (DbUtil.IsPostgres(conn))
         {
             try
             {
+                await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(conn, "minisales");
                 using var scope = app.Services.CreateScope();
                 await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
                 Log.Information("PostgreSQL background seeding completed.");
@@ -187,8 +190,10 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok").AllowAnonymous();
 
+var api = app.MapGroup("").AddEndpointFilter(RequestGuard.FilterAsync);
+
 // ===== Hợp đồng bán xe (SalesOrder) =====
-app.MapPost("/api/orders", async (CreateOrderDto dto, ISalesService svc) =>
+api.MapPost("/api/orders", async (CreateOrderDto dto, ISalesService svc) =>
 {
     if (string.IsNullOrWhiteSpace(dto.CustomerName) || string.IsNullOrWhiteSpace(dto.Model))
         return Results.BadRequest(new { error = "Cần CustomerName và Model." });
@@ -196,149 +201,149 @@ app.MapPost("/api/orders", async (CreateOrderDto dto, ISalesService svc) =>
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/orders", async (ISalesService svc, string? status, string? dealer, string? q, int page = 1, int pageSize = 500) =>
+api.MapGet("/api/orders", async (ISalesService svc, string? status, string? dealer, string? q, int page = 1, int pageSize = 500) =>
     Results.Ok(await svc.ListAsync(status, dealer, q, page, pageSize))).RequireAuthorization();
 
-app.MapGet("/api/orders/{code}", async (string code, ISalesService svc) =>
+api.MapGet("/api/orders/{code}", async (string code, ISalesService svc) =>
 {
     var r = await svc.DetailAsync(code);
     return r is null ? Results.NotFound(new { code }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/sign", async (string code, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/sign", async (string code, ISalesService svc) =>
 {
     try { var r = await svc.SignOrderAsync(code); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/assign-vin", async (string code, AssignVinDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/assign-vin", async (string code, AssignVinDto dto, ISalesService svc) =>
 {
     try { var r = await svc.AssignVinAsync(code, dto.Vin); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/orders/{code}/deposit", async (string code, PayDto dto, ISalesService svc) =>
+api.MapPost("/api/orders/{code}/deposit", async (string code, PayDto dto, ISalesService svc) =>
 {
     try { var r = await svc.PayAsync(code, "Deposit", dto.Amount, dto.RefNo, dto.MethodCode, dto.Notes); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/orders/{code}/pay", async (string code, PayDto dto, ISalesService svc) =>
+api.MapPost("/api/orders/{code}/pay", async (string code, PayDto dto, ISalesService svc) =>
 {
     try { var r = await svc.PayAsync(code, "Payment", dto.Amount, dto.RefNo, dto.MethodCode, dto.Notes); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/orders/{code}/deliver", async (string code, ISalesService svc) =>
+api.MapPost("/api/orders/{code}/deliver", async (string code, ISalesService svc) =>
 {
     try { var r = await svc.DeliverAsync(code); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/close", async (string code, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/close", async (string code, ISalesService svc) =>
 {
     try { var r = await svc.CloseOrderAsync(code); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/orders/{code}/cancel", async (string code, CancelOrderDto? dto, ISalesService svc) =>
+api.MapPost("/api/orders/{code}/cancel", async (string code, CancelOrderDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.CancelAsync(code, dto?.Reason, dto?.ForfeitFee ?? 0m); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/cancel", async (string code, CancelOrderDto? dto, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/cancel", async (string code, CancelOrderDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.CancelAsync(code, dto?.Reason, dto?.ForfeitFee ?? 0m); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/request-cancel", async (string code, CancelOrderDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/request-cancel", async (string code, CancelOrderDto dto, ISalesService svc) =>
 {
     try { var r = await svc.RequestCancelAsync(code, dto.Reason ?? "", dto.ForfeitFee); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/request-return", async (string code, ReturnOrderDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/request-return", async (string code, ReturnOrderDto dto, ISalesService svc) =>
 {
     try { var r = await svc.RequestReturnAsync(code, dto.Reason, dto.RestockingFee); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/orders/{code}/complete-return", async (string code, ClaimsPrincipal u, ISalesService svc) =>
+api.MapPost("/api/v1/orders/{code}/complete-return", async (string code, ClaimsPrincipal u, ISalesService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.CompleteReturnAsync(code, actor); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 // ===== Bank Loans, Refunds & SLA Automation =====
-app.MapGet("/api/v1/bank-loans", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 25) =>
+api.MapGet("/api/v1/bank-loans", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 25) =>
     Results.Ok(await svc.ListBankLoansAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/v1/bank-loans", async (CreateBankLoanDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/bank-loans", async (CreateBankLoanDto dto, ISalesService svc) =>
 {
     try { return Results.Ok(await svc.CreateBankLoanAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/bank-loans/{loanNo}/transition", async (string loanNo, BankLoanTransitionDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/bank-loans/{loanNo}/transition", async (string loanNo, BankLoanTransitionDto dto, ISalesService svc) =>
 {
     try { var r = await svc.TransitionBankLoanAsync(loanNo, dto); return r is null ? Results.NotFound(new { loanNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/refunds", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 25) =>
+api.MapGet("/api/v1/refunds", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 25) =>
     Results.Ok(await svc.ListRefundVouchersAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/v1/refunds/{voucherNo}/action", async (string voucherNo, RefundActionDto dto, ClaimsPrincipal u, ISalesService svc) =>
+api.MapPost("/api/v1/refunds/{voucherNo}/action", async (string voucherNo, RefundActionDto dto, ClaimsPrincipal u, ISalesService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.ActionRefundVoucherAsync(voucherNo, dto, actor); return r is null ? Results.NotFound(new { voucherNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/sla-alerts", async (ISalesService svc, string? status, int page = 1, int pageSize = 25) =>
+api.MapGet("/api/v1/sla-alerts", async (ISalesService svc, string? status, int page = 1, int pageSize = 25) =>
     Results.Ok(await svc.ListSlaAlertsAsync(status, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/v1/sla-alerts/sweep", async (ISalesService svc) =>
+api.MapPost("/api/v1/sla-alerts/sweep", async (ISalesService svc) =>
     Results.Ok(await svc.RunSlaSweepAsync())).RequireAuthorization();
 
-app.MapPost("/api/v1/sla-alerts/{alertCode}/resolve", async (string alertCode, ISalesService svc) =>
+api.MapPost("/api/v1/sla-alerts/{alertCode}/resolve", async (string alertCode, ISalesService svc) =>
 {
     var r = await svc.ResolveSlaAlertAsync(alertCode);
     return r is null ? Results.NotFound(new { alertCode }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapGet("/api/stats", async (ISalesService svc) => Results.Ok(await svc.StatsAsync())).RequireAuthorization();
+api.MapGet("/api/stats", async (ISalesService svc) => Results.Ok(await svc.StatsAsync())).RequireAuthorization();
 
 // ===== Lead -> Qualified -> Quotation -> SalesContract -> SalesOrder -> Invoice =====
-app.MapGet("/api/leads", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
+api.MapGet("/api/leads", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
     Results.Ok(await svc.ListLeadsAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/leads", async (CreateLeadDto dto, ISalesService svc) =>
+api.MapPost("/api/leads", async (CreateLeadDto dto, ISalesService svc) =>
 {
     try { return Results.Ok(await svc.CreateLeadAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/leads/{code}/contact", async (string code, NoteActionDto? dto, ISalesService svc) =>
+api.MapPost("/api/v1/leads/{code}/contact", async (string code, NoteActionDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.ContactLeadAsync(code, dto?.Note); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/leads/{code}/qualify", async (string code, NoteActionDto? dto, ISalesService svc) =>
+api.MapPost("/api/v1/leads/{code}/qualify", async (string code, NoteActionDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.QualifyLeadAsync(code, dto?.Note); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/leads/{code}/lost", async (string code, LostLeadDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/leads/{code}/lost", async (string code, LostLeadDto dto, ISalesService svc) =>
 {
     try { var r = await svc.MarkLeadLostAsync(code, dto.ReasonCode, dto.Note); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/leads/{code}/convert-quote", async (string code, ConvertLeadDto dto, ISalesService svc) =>
+api.MapPost("/api/leads/{code}/convert-quote", async (string code, ConvertLeadDto dto, ISalesService svc) =>
 {
     try
     {
@@ -348,340 +353,340 @@ app.MapPost("/api/leads/{code}/convert-quote", async (string code, ConvertLeadDt
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/quotations", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
+api.MapGet("/api/quotations", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
     Results.Ok(await svc.ListQuotationsAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/quotations", async (CreateQuotationDto dto, ISalesService svc) =>
+api.MapPost("/api/quotations", async (CreateQuotationDto dto, ISalesService svc) =>
 {
     try { return Results.Ok(await svc.CreateQuotationAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/quotations/{quoteNo}", async (string quoteNo, ISalesService svc) =>
+api.MapGet("/api/quotations/{quoteNo}", async (string quoteNo, ISalesService svc) =>
 {
     var r = await svc.DetailQuotationAsync(quoteNo);
     return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/quotations/{quoteNo}/submit-approval", async (string quoteNo, ISalesService svc) =>
+api.MapPost("/api/v1/quotations/{quoteNo}/submit-approval", async (string quoteNo, ISalesService svc) =>
 {
     try { var r = await svc.SubmitQuotationApprovalAsync(quoteNo); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/quotations/{quoteNo}/approve", async (string quoteNo, ClaimsPrincipal u, ISalesService svc) =>
+api.MapPost("/api/v1/quotations/{quoteNo}/approve", async (string quoteNo, ClaimsPrincipal u, ISalesService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.ApproveQuotationAsync(quoteNo, actor); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/quotations/{quoteNo}/reject", async (string quoteNo, RejectQuotationDto dto, ClaimsPrincipal u, ISalesService svc) =>
+api.MapPost("/api/v1/quotations/{quoteNo}/reject", async (string quoteNo, RejectQuotationDto dto, ClaimsPrincipal u, ISalesService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.RejectQuotationAsync(quoteNo, dto.Reason, actor); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/quotations/{quoteNo}/send", async (string quoteNo, ISalesService svc) =>
+api.MapPost("/api/quotations/{quoteNo}/send", async (string quoteNo, ISalesService svc) =>
 {
     try { var r = await svc.SendQuotationAsync(quoteNo); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/quotations/{quoteNo}/accept", async (string quoteNo, ISalesService svc) =>
+api.MapPost("/api/v1/quotations/{quoteNo}/accept", async (string quoteNo, ISalesService svc) =>
 {
     try { var r = await svc.AcceptQuotationAsync(quoteNo); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/quotations/{quoteNo}/convert-order", async (string quoteNo, ConvertQuoteDto? dto, ISalesService svc) =>
+api.MapPost("/api/quotations/{quoteNo}/convert-order", async (string quoteNo, ConvertQuoteDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.ConvertQuotationToOrderAsync(quoteNo, dto); return r is null ? Results.NotFound(new { quoteNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 // ===== SalesContracts =====
-app.MapGet("/api/v1/contracts", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
+api.MapGet("/api/v1/contracts", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
     Results.Ok(await svc.ListContractsAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/v1/contracts", async (CreateContractDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/contracts", async (CreateContractDto dto, ISalesService svc) =>
 {
     try { return Results.Ok(await svc.CreateContractAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/contracts/{contractNo}/sign", async (string contractNo, ClaimsPrincipal u, ISalesService svc) =>
+api.MapPost("/api/v1/contracts/{contractNo}/sign", async (string contractNo, ClaimsPrincipal u, ISalesService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.SignContractAsync(contractNo, actor); return r is null ? Results.NotFound(new { contractNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/contracts/{contractNo}/convert-order", async (string contractNo, ConvertQuoteDto? dto, ISalesService svc) =>
+api.MapPost("/api/v1/contracts/{contractNo}/convert-order", async (string contractNo, ConvertQuoteDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.ConvertContractToOrderAsync(contractNo, dto); return r is null ? Results.NotFound(new { contractNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 // ===== Invoices & TT78 2.1.0 =====
-app.MapGet("/api/invoices", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
+api.MapGet("/api/invoices", async (ISalesService svc, string? status, string? q, int page = 1, int pageSize = 300) =>
     Results.Ok(await svc.ListInvoicesAsync(status, q, page, pageSize))).RequireAuthorization();
 
-app.MapPost("/api/orders/{code}/invoice", async (string code, IssueInvoiceDto? dto, ISalesService svc) =>
+api.MapPost("/api/orders/{code}/invoice", async (string code, IssueInvoiceDto? dto, ISalesService svc) =>
 {
     try { var r = await svc.IssueInvoiceAsync(code, dto); return r is null ? Results.NotFound(new { code }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/invoices/{invoiceNo}/xml", async (string invoiceNo, ISalesService svc) =>
+api.MapGet("/api/v1/invoices/{invoiceNo}/xml", async (string invoiceNo, ISalesService svc) =>
 {
     var xml = await svc.GetInvoiceXmlAsync(invoiceNo);
     return xml is null ? Results.NotFound(new { invoiceNo }) : Results.File(Encoding.UTF8.GetBytes(xml), "application/xml; charset=utf-8", $"{invoiceNo}-tt78.xml");
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/invoices/{invoiceNo}/validate-tt78", async (string invoiceNo, ISalesService svc) =>
+api.MapPost("/api/v1/invoices/{invoiceNo}/validate-tt78", async (string invoiceNo, ISalesService svc) =>
 {
     var r = await svc.ValidateTt78Async(invoiceNo);
     return r is null ? Results.NotFound(new { invoiceNo }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/invoices/{invoiceNo}/send-hilo", async (string invoiceNo, ISalesService svc) =>
+api.MapPost("/api/v1/invoices/{invoiceNo}/send-hilo", async (string invoiceNo, ISalesService svc) =>
 {
     try { var r = await svc.SendHiloAsync(invoiceNo); return r is null ? Results.NotFound(new { invoiceNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/invoices/{invoiceNo}/cancel", async (string invoiceNo, CancelInvoiceDto dto, ISalesService svc) =>
+api.MapPost("/api/v1/invoices/{invoiceNo}/cancel", async (string invoiceNo, CancelInvoiceDto dto, ISalesService svc) =>
 {
     try { var r = await svc.CancelInvoiceAsync(invoiceNo, dto.Reason); return r is null ? Results.NotFound(new { invoiceNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/invoices/{invoiceNo}/nd70", async (string invoiceNo, InvoiceNd70Dto dto, ISalesService svc) =>
+api.MapPost("/api/v1/invoices/{invoiceNo}/nd70", async (string invoiceNo, InvoiceNd70Dto dto, ISalesService svc) =>
 {
     try { var r = await svc.HandleInvoiceNd70Async(invoiceNo, dto); return r is null ? Results.NotFound(new { invoiceNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/audit-logs", async (ISalesService svc, string? entityType, string? entityCode, int page = 1, int pageSize = 50) =>
+api.MapGet("/api/v1/audit-logs", async (ISalesService svc, string? entityType, string? entityCode, int page = 1, int pageSize = 50) =>
     Results.Ok(await svc.ListAuditLogsAsync(entityType, entityCode, page, pageSize))).RequireAuthorization();
 
 // ===== Lệnh xuất/giao xe (Delivery Order) =====
-app.MapPost("/api/delivery-orders", async (CreateDeliveryOrderDto dto, IDeliveryOrderService svc) =>
+api.MapPost("/api/delivery-orders", async (CreateDeliveryOrderDto dto, IDeliveryOrderService svc) =>
 {
     try { return Results.Ok(await svc.CreateAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/delivery-orders", async (IDeliveryOrderService svc, string? status, string? dealer, string? orderCode, int page = 1, int pageSize = 500) =>
+api.MapGet("/api/delivery-orders", async (IDeliveryOrderService svc, string? status, string? dealer, string? orderCode, int page = 1, int pageSize = 500) =>
     Results.Ok(await svc.ListAsync(status, dealer, orderCode, page, pageSize))).RequireAuthorization();
 
-app.MapGet("/api/delivery-orders/stats", async (IDeliveryOrderService svc) =>
+api.MapGet("/api/delivery-orders/stats", async (IDeliveryOrderService svc) =>
     Results.Ok(await svc.StatsAsync())).RequireAuthorization();
 
-app.MapGet("/api/delivery-orders/{doNo}", async (string doNo, IDeliveryOrderService svc) =>
+api.MapGet("/api/delivery-orders/{doNo}", async (string doNo, IDeliveryOrderService svc) =>
 {
     var r = await svc.DetailAsync(doNo);
     return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapPost("/api/delivery-orders/{doNo}/approve", async (string doNo, IDeliveryOrderService svc) =>
+api.MapPost("/api/delivery-orders/{doNo}/approve", async (string doNo, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.ApproveAsync(doNo); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/delivery-orders/{doNo}/dispatch", async (string doNo, IDeliveryOrderService svc) =>
+api.MapPost("/api/v1/delivery-orders/{doNo}/dispatch", async (string doNo, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.DispatchAsync(doNo); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/delivery-orders/{doNo}/complete", async (string doNo, CompleteDeliveryOrderDto dto, IDeliveryOrderService svc) =>
+api.MapPost("/api/delivery-orders/{doNo}/complete", async (string doNo, CompleteDeliveryOrderDto dto, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.CompleteAsync(doNo, dto); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/delivery-orders/{doNo}/cancel", async (string doNo, CancelDeliveryOrderDto? dto, IDeliveryOrderService svc) =>
+api.MapPost("/api/delivery-orders/{doNo}/cancel", async (string doNo, CancelDeliveryOrderDto? dto, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.CancelAsync(doNo, dto?.Reason); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/delivery-orders/{doNo}/fail", async (string doNo, CancelDeliveryOrderDto dto, IDeliveryOrderService svc) =>
+api.MapPost("/api/v1/delivery-orders/{doNo}/fail", async (string doNo, CancelDeliveryOrderDto dto, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.MarkFailedAsync(doNo, dto.Reason ?? ""); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/delivery-orders/{doNo}/reschedule", async (string doNo, RescheduleDoDto? dto, IDeliveryOrderService svc) =>
+api.MapPost("/api/v1/delivery-orders/{doNo}/reschedule", async (string doNo, RescheduleDoDto? dto, IDeliveryOrderService svc) =>
 {
     try { var r = await svc.RescheduleAsync(doNo, dto?.NewExpectedDate, dto?.Note); return r is null ? Results.NotFound(new { deliveryOrderNo = doNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 // ===== Đơn đặt hàng xe Đại lý (Dealer Purchase Order) =====
-app.MapPost("/api/dealer-orders", async (CreateDealerOrderDto dto, IDealerOrderService svc) =>
+api.MapPost("/api/dealer-orders", async (CreateDealerOrderDto dto, IDealerOrderService svc) =>
 {
     try { return Results.Ok(await svc.CreateAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/dealer-orders", async (IDealerOrderService svc, string? status, string? dealer, string? orderType, string? month, int page = 1, int pageSize = 500) =>
+api.MapGet("/api/dealer-orders", async (IDealerOrderService svc, string? status, string? dealer, string? orderType, string? month, int page = 1, int pageSize = 500) =>
     Results.Ok(await svc.ListAsync(status, dealer, orderType, month, page, pageSize))).RequireAuthorization();
 
-app.MapGet("/api/dealer-orders/stats", async (IDealerOrderService svc) =>
+api.MapGet("/api/dealer-orders/stats", async (IDealerOrderService svc) =>
     Results.Ok(await svc.StatsAsync())).RequireAuthorization();
 
-app.MapGet("/api/dealer-orders/{orderNo}", async (string orderNo, IDealerOrderService svc) =>
+api.MapGet("/api/dealer-orders/{orderNo}", async (string orderNo, IDealerOrderService svc) =>
 {
     var r = await svc.DetailAsync(orderNo);
     return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r);
 }).RequireAuthorization();
 
-app.MapPost("/api/dealer-orders/{orderNo}/approve1", async (string orderNo, ApproveDealerOrderDto? dto, IDealerOrderService svc) =>
+api.MapPost("/api/dealer-orders/{orderNo}/approve1", async (string orderNo, ApproveDealerOrderDto? dto, IDealerOrderService svc) =>
 {
     try { var r = await svc.Approve1Async(orderNo, dto); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/dealer-orders/{orderNo}/approve2", async (string orderNo, IDealerOrderService svc) =>
+api.MapPost("/api/dealer-orders/{orderNo}/approve2", async (string orderNo, IDealerOrderService svc) =>
 {
     try { var r = await svc.Approve2Async(orderNo); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/dealer-orders/{orderNo}/reject", async (string orderNo, RejectDealerOrderDto dto, IDealerOrderService svc) =>
+api.MapPost("/api/dealer-orders/{orderNo}/reject", async (string orderNo, RejectDealerOrderDto dto, IDealerOrderService svc) =>
 {
     try { var r = await svc.RejectAsync(orderNo, dto); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/dealer-orders/{orderNo}/cancel", async (string orderNo, CancelDealerOrderDto? dto, IDealerOrderService svc) =>
+api.MapPost("/api/dealer-orders/{orderNo}/cancel", async (string orderNo, CancelDealerOrderDto? dto, IDealerOrderService svc) =>
 {
     try { var r = await svc.CancelAsync(orderNo, dto); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/dealer-orders/{orderNo}/credit-override", async (string orderNo, RejectDealerOrderDto dto, ClaimsPrincipal u, IDealerOrderService svc) =>
+api.MapPost("/api/v1/dealer-orders/{orderNo}/credit-override", async (string orderNo, RejectDealerOrderDto dto, ClaimsPrincipal u, IDealerOrderService svc) =>
 {
     try { var actor = u.FindFirst("email")?.Value ?? u.Identity?.Name; var r = await svc.CreditOverrideAsync(orderNo, dto.Reason, actor); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/dealer-orders/{orderNo}/allocate-vins", async (string orderNo, AllocateVinsDto dto, IDealerOrderService svc) =>
+api.MapPost("/api/v1/dealer-orders/{orderNo}/allocate-vins", async (string orderNo, AllocateVinsDto dto, IDealerOrderService svc) =>
 {
     try { var r = await svc.AllocateVinsAsync(orderNo, dto.Vins ?? []); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/dealer-orders/{orderNo}/dispatch", async (string orderNo, IDealerOrderService svc) =>
+api.MapPost("/api/v1/dealer-orders/{orderNo}/dispatch", async (string orderNo, IDealerOrderService svc) =>
 {
     try { var r = await svc.DispatchAsync(orderNo); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/dealer-orders/{orderNo}/complete", async (string orderNo, IDealerOrderService svc) =>
+api.MapPost("/api/v1/dealer-orders/{orderNo}/complete", async (string orderNo, IDealerOrderService svc) =>
 {
     try { var r = await svc.CompleteAsync(orderNo); return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 // ===== Master Data CRUD + Export =====
-app.MapGet("/api/v1/masters/customers", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListCustomersAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/customers", async (UpsertCustomerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateCustomerAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/customers/{id:long}", async (long id, UpsertCustomerDto dto, IMasterService svc) => { var r = await svc.UpdateCustomerAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/customers/{id:long}", async (long id, IMasterService svc) => await svc.DeleteCustomerAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/customers", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListCustomersAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/customers", async (UpsertCustomerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateCustomerAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/customers/{id:long}", async (long id, UpsertCustomerDto dto, IMasterService svc) => { var r = await svc.UpdateCustomerAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/customers/{id:long}", async (long id, IMasterService svc) => await svc.DeleteCustomerAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/models", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListModelsAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/models", async (UpsertModelDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateModelAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/models/{id:long}", async (long id, UpsertModelDto dto, IMasterService svc) => { var r = await svc.UpdateModelAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/models/{id:long}", async (long id, IMasterService svc) => await svc.DeleteModelAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/models", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListModelsAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/models", async (UpsertModelDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateModelAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/models/{id:long}", async (long id, UpsertModelDto dto, IMasterService svc) => { var r = await svc.UpdateModelAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/models/{id:long}", async (long id, IMasterService svc) => await svc.DeleteModelAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/dealers", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListDealersAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/dealers", async (UpsertDealerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateDealerAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/dealers/{id:long}", async (long id, UpsertDealerDto dto, IMasterService svc) => { var r = await svc.UpdateDealerAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/dealers/{id:long}", async (long id, IMasterService svc) => await svc.DeleteDealerAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/dealers", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListDealersAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/dealers", async (UpsertDealerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateDealerAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/dealers/{id:long}", async (long id, UpsertDealerDto dto, IMasterService svc) => { var r = await svc.UpdateDealerAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/dealers/{id:long}", async (long id, IMasterService svc) => await svc.DeleteDealerAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/sales-reps", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListSalesRepsAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/sales-reps", async (UpsertSalesRepDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateSalesRepAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/sales-reps/{id:long}", async (long id, UpsertSalesRepDto dto, IMasterService svc) => { var r = await svc.UpdateSalesRepAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/sales-reps/{id:long}", async (long id, IMasterService svc) => await svc.DeleteSalesRepAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/sales-reps", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListSalesRepsAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/sales-reps", async (UpsertSalesRepDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateSalesRepAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/sales-reps/{id:long}", async (long id, UpsertSalesRepDto dto, IMasterService svc) => { var r = await svc.UpdateSalesRepAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/sales-reps/{id:long}", async (long id, IMasterService svc) => await svc.DeleteSalesRepAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/price-rules", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPriceRulesAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/price-rules", async (UpsertPriceRuleDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePriceRuleAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/price-rules/{id:long}", async (long id, UpsertPriceRuleDto dto, IMasterService svc) => { var r = await svc.UpdatePriceRuleAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/price-rules/{id:long}", async (long id, IMasterService svc) => await svc.DeletePriceRuleAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/price-rules", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPriceRulesAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/price-rules", async (UpsertPriceRuleDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePriceRuleAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/price-rules/{id:long}", async (long id, UpsertPriceRuleDto dto, IMasterService svc) => { var r = await svc.UpdatePriceRuleAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/price-rules/{id:long}", async (long id, IMasterService svc) => await svc.DeletePriceRuleAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/vins", async (IMasterService svc, string? q, string? status, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListVinUnitsAsync(q, status, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/vins", async (UpsertVinUnitDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateVinUnitAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/vins/{id:long}", async (long id, UpsertVinUnitDto dto, IMasterService svc) => { var r = await svc.UpdateVinUnitAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/vins/{id:long}", async (long id, IMasterService svc) => await svc.DeleteVinUnitAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/vins", async (IMasterService svc, string? q, string? status, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListVinUnitsAsync(q, status, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/vins", async (UpsertVinUnitDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateVinUnitAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/vins/{id:long}", async (long id, UpsertVinUnitDto dto, IMasterService svc) => { var r = await svc.UpdateVinUnitAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/vins/{id:long}", async (long id, IMasterService svc) => await svc.DeleteVinUnitAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/colors", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListColorsAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/colors", async (UpsertVehicleColorDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateColorAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/colors/{id:long}", async (long id, UpsertVehicleColorDto dto, IMasterService svc) => { var r = await svc.UpdateColorAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/colors/{id:long}", async (long id, IMasterService svc) => await svc.DeleteColorAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/colors", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListColorsAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/colors", async (UpsertVehicleColorDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateColorAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/colors/{id:long}", async (long id, UpsertVehicleColorDto dto, IMasterService svc) => { var r = await svc.UpdateColorAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/colors/{id:long}", async (long id, IMasterService svc) => await svc.DeleteColorAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/promotions", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPromotionsAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/promotions", async (UpsertPromotionDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePromotionAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/promotions/{id:long}", async (long id, UpsertPromotionDto dto, IMasterService svc) => { var r = await svc.UpdatePromotionAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/promotions/{id:long}", async (long id, IMasterService svc) => await svc.DeletePromotionAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/promotions", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPromotionsAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/promotions", async (UpsertPromotionDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePromotionAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/promotions/{id:long}", async (long id, UpsertPromotionDto dto, IMasterService svc) => { var r = await svc.UpdatePromotionAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/promotions/{id:long}", async (long id, IMasterService svc) => await svc.DeletePromotionAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/warehouses", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListWarehousesAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/warehouses", async (UpsertWarehouseDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateWarehouseAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/warehouses/{id:long}", async (long id, UpsertWarehouseDto dto, IMasterService svc) => { var r = await svc.UpdateWarehouseAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/warehouses/{id:long}", async (long id, IMasterService svc) => await svc.DeleteWarehouseAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/warehouses", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListWarehousesAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/warehouses", async (UpsertWarehouseDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateWarehouseAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/warehouses/{id:long}", async (long id, UpsertWarehouseDto dto, IMasterService svc) => { var r = await svc.UpdateWarehouseAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/warehouses/{id:long}", async (long id, IMasterService svc) => await svc.DeleteWarehouseAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/transporters", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListTransportersAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/transporters", async (UpsertTransporterDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateTransporterAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/transporters/{id:long}", async (long id, UpsertTransporterDto dto, IMasterService svc) => { var r = await svc.UpdateTransporterAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/transporters/{id:long}", async (long id, IMasterService svc) => await svc.DeleteTransporterAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/transporters", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListTransportersAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/transporters", async (UpsertTransporterDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateTransporterAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/transporters/{id:long}", async (long id, UpsertTransporterDto dto, IMasterService svc) => { var r = await svc.UpdateTransporterAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/transporters/{id:long}", async (long id, IMasterService svc) => await svc.DeleteTransporterAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/banks", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListBanksAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/banks", async (UpsertBankPartnerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateBankAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/banks/{id:long}", async (long id, UpsertBankPartnerDto dto, IMasterService svc) => { var r = await svc.UpdateBankAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/banks/{id:long}", async (long id, IMasterService svc) => await svc.DeleteBankAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/banks", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListBanksAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/banks", async (UpsertBankPartnerDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateBankAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/banks/{id:long}", async (long id, UpsertBankPartnerDto dto, IMasterService svc) => { var r = await svc.UpdateBankAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/banks/{id:long}", async (long id, IMasterService svc) => await svc.DeleteBankAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/payment-methods", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPaymentMethodsAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/payment-methods", async (UpsertPaymentMethodDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePaymentMethodAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/payment-methods/{id:long}", async (long id, UpsertPaymentMethodDto dto, IMasterService svc) => { var r = await svc.UpdatePaymentMethodAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/payment-methods/{id:long}", async (long id, IMasterService svc) => await svc.DeletePaymentMethodAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/payment-methods", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListPaymentMethodsAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/payment-methods", async (UpsertPaymentMethodDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreatePaymentMethodAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/payment-methods/{id:long}", async (long id, UpsertPaymentMethodDto dto, IMasterService svc) => { var r = await svc.UpdatePaymentMethodAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/payment-methods/{id:long}", async (long id, IMasterService svc) => await svc.DeletePaymentMethodAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/invoice-series", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListInvoiceSeriesAsync(q, page, pageSize))).RequireAuthorization();
-app.MapPost("/api/v1/masters/invoice-series", async (UpsertInvoiceSeriesDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateInvoiceSeriesAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
-app.MapPut("/api/v1/masters/invoice-series/{id:long}", async (long id, UpsertInvoiceSeriesDto dto, IMasterService svc) => { var r = await svc.UpdateInvoiceSeriesAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
-app.MapDelete("/api/v1/masters/invoice-series/{id:long}", async (long id, IMasterService svc) => await svc.DeleteInvoiceSeriesAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+api.MapGet("/api/v1/masters/invoice-series", async (IMasterService svc, string? q, int page = 1, int pageSize = 25) => Results.Ok(await svc.ListInvoiceSeriesAsync(q, page, pageSize))).RequireAuthorization();
+api.MapPost("/api/v1/masters/invoice-series", async (UpsertInvoiceSeriesDto dto, IMasterService svc) => { try { return Results.Ok(await svc.CreateInvoiceSeriesAsync(dto)); } catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); } }).RequireAuthorization();
+api.MapPut("/api/v1/masters/invoice-series/{id:long}", async (long id, UpsertInvoiceSeriesDto dto, IMasterService svc) => { var r = await svc.UpdateInvoiceSeriesAsync(id, dto); return r is null ? Results.NotFound() : Results.Ok(r); }).RequireAuthorization();
+api.MapDelete("/api/v1/masters/invoice-series/{id:long}", async (long id, IMasterService svc) => await svc.DeleteInvoiceSeriesAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/{resource}/export.xlsx", async (string resource, string? q, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/masters/{resource}/export.xlsx", async (string resource, string? q, IExportService exportSvc, CancellationToken ct) =>
 {
     var res = await exportSvc.ExportMasterWorkbookAsync(resource, q, ct);
     return res is null ? Results.NotFound(new { resource }) : Results.File(res.Value.Bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", res.Value.FileName);
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/masters/{resource}/export.pdf", async (string resource, string? q, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/masters/{resource}/export.pdf", async (string resource, string? q, IExportService exportSvc, CancellationToken ct) =>
 {
     var res = await exportSvc.ExportMasterPdfAsync(resource, q, ct);
     return res is null ? Results.NotFound(new { resource }) : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
 }).RequireAuthorization();
 
 // ===== BI Reports =====
-app.MapGet("/api/v1/reports/sales-bi", async (IBiReportService biSvc, string? dealer, DateTime? from, DateTime? to, CancellationToken ct) =>
+api.MapGet("/api/v1/reports/sales-bi", async (IBiReportService biSvc, string? dealer, DateTime? from, DateTime? to, CancellationToken ct) =>
     Results.Ok(await biSvc.GetSalesBiReportAsync(dealer, from, to, ct))).RequireAuthorization();
 
-app.MapGet("/api/v1/export/sales-bi.xlsx", async (string? dealer, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/sales-bi.xlsx", async (string? dealer, IExportService exportSvc, CancellationToken ct) =>
 {
     var bytes = await exportSvc.ExportSalesBiWorkbookAsync(dealer, ct);
     return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "minisales-bi-report.xlsx");
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/export/sales-bi.pdf", async (string? dealer, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/sales-bi.pdf", async (string? dealer, IExportService exportSvc, CancellationToken ct) =>
 {
     var bytes = await exportSvc.ExportSalesBiPdfAsync(dealer, ct);
     return Results.File(bytes, "application/pdf", "minisales-bi-report.pdf");
 }).RequireAuthorization();
 
 // ===== Import & Tenant =====
-app.MapPost("/api/import/orders", async (List<ImportOrderRowDto> rows, AppDbContext db, ITenantContext tenant) =>
+api.MapPost("/api/import/orders", async (List<ImportOrderRowDto> rows, AppDbContext db, ITenantContext tenant) =>
 {
     if (rows is null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu import." });
     int added = 0, skipped = 0;
@@ -690,11 +695,13 @@ app.MapPost("/api/import/orders", async (List<ImportOrderRowDto> rows, AppDbCont
     {
         if (string.IsNullOrWhiteSpace(r.DealNo) || string.IsNullOrWhiteSpace(r.CustomerName) || string.IsNullOrWhiteSpace(r.Model)) { skipped++; continue; }
         var code = r.DealNo.Trim().ToUpperInvariant();
+        var vin = string.IsNullOrWhiteSpace(r.Vin) ? null : r.Vin.Trim().ToUpperInvariant();
+        if (r.ListPrice <= 0 || (vin != null && (!seen.Add("VIN " + vin) || await db.Orders.AnyAsync(x => x.OrgId == tenant.OrgId && x.Vin == vin && x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Returned)))) { skipped++; continue; }
         if (!seen.Add(code) || await db.Orders.AnyAsync(o => o.OrgId == tenant.OrgId && o.Code == code)) { skipped++; continue; }
         db.Orders.Add(new SalesOrder
         {
             OrgId = tenant.OrgId, Code = code, CustomerName = r.CustomerName.Trim(), Phone = r.Phone ?? "",
-            Vin = r.Vin, Model = r.Model.Trim(), DealerCode = r.DealerCode ?? "", ListPrice = r.ListPrice,
+            Vin = vin, Model = r.Model.Trim(), DealerCode = r.DealerCode ?? "", ListPrice = r.ListPrice,
             Discount = 0, NetPrice = r.ListPrice, Paid = 0, Status = SalesStatus.Draft
         });
         added++;
@@ -703,7 +710,7 @@ app.MapPost("/api/import/orders", async (List<ImportOrderRowDto> rows, AppDbCont
     return Results.Ok(new { added, skipped, total = rows.Count });
 }).RequireAuthorization();
 
-app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
+api.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
     var org = new Org { Name = dto.Name.Trim(), ApiKey = "sls_" + Guid.NewGuid().ToString("N") };
@@ -712,7 +719,7 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 }).RequireAuthorization();
 
 // ===== Export Excel (.xlsx) & In PDF (.pdf) =====
-app.MapGet("/api/v1/export/sales.xlsx", async (IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/sales.xlsx", async (IExportService exportSvc, CancellationToken ct) =>
 {
     var bytes = await exportSvc.ExportSalesWorkbookAsync(ct);
     return Results.File(
@@ -721,7 +728,7 @@ app.MapGet("/api/v1/export/sales.xlsx", async (IExportService exportSvc, Cancell
         "minisales-bao-cao-ban-hang.xlsx");
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/export/sales.pdf", async (IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/sales.pdf", async (IExportService exportSvc, CancellationToken ct) =>
 {
     var bytes = await exportSvc.ExportSalesSummaryPdfAsync(ct);
     return Results.File(
@@ -730,7 +737,7 @@ app.MapGet("/api/v1/export/sales.pdf", async (IExportService exportSvc, Cancella
         "minisales-bao-cao-ban-hang.pdf");
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/export/orders/{id}/contract.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/orders/{id}/contract.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
 {
     var res = await exportSvc.ExportOrderContractPdfAsync(id, ct);
     return res is null
@@ -738,7 +745,7 @@ app.MapGet("/api/v1/export/orders/{id}/contract.pdf", async (string id, IExportS
         : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
 }).RequireAuthorization();
 
-app.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
+api.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportService exportSvc, CancellationToken ct) =>
 {
     var res = await exportSvc.ExportOrderDeliveryPdfAsync(id, ct);
     return res is null
@@ -746,13 +753,13 @@ app.MapGet("/api/v1/export/orders/{id}/delivery.pdf", async (string id, IExportS
         : Results.File(res.Value.Bytes, "application/pdf", res.Value.FileName);
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/export/table.xlsx", (ExportTableRequest req, IExportService exportSvc) =>
+api.MapPost("/api/v1/export/table.xlsx", (ExportTableRequest req, IExportService exportSvc) =>
 {
     if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
     return Results.File(exportSvc.ExportTableExcel(req), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "minisales-du-lieu.xlsx");
 }).RequireAuthorization();
 
-app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService exportSvc) =>
+api.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService exportSvc) =>
 {
     if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
     return Results.File(exportSvc.ExportTablePdf(req), "application/pdf", "minisales-du-lieu.pdf");

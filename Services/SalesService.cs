@@ -119,13 +119,22 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             o.Vin == normVin &&
             o.Code != currentOrderCode &&
             o.Status != SalesStatus.Cancelled &&
-            o.Status != SalesStatus.Closed);
+            o.Status != SalesStatus.Returned);
         if (conflict)
             throw new InvalidOperationException($"Số khung VIN '{normVin}' đang được gắn với một hợp đồng hiệu lực khác.");
 
         var masterVin = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == normVin);
         if (masterVin is not null && masterVin.UnitStatus == "Sold")
             throw new InvalidOperationException($"Số khung VIN '{normVin}' đã xuất bán trước đó.");
+        if (masterVin is not null && !string.IsNullOrWhiteSpace(masterVin.ReservedOrderCode) && masterVin.ReservedOrderCode != currentOrderCode && masterVin.UnitStatus is "Reserved" or "InDelivery")
+            throw new InvalidOperationException($"Số khung VIN '{normVin}' đang được giữ cho đơn {masterVin.ReservedOrderCode}.");
+    }
+
+    /// <summary>Nhả mọi xe đang giữ cho đơn này; xe đã chuyển sang đơn khác thì để nguyên.</summary>
+    private async Task ReleaseVinsAsync(SalesOrder o)
+    {
+        var units = await db.MasterVinUnits.Where(v => v.OrgId == Org && (v.ReservedOrderCode == o.Code || (v.Vin == o.Vin && (v.ReservedOrderCode == null || v.ReservedOrderCode == "")))).ToListAsync();
+        foreach (var v in units) { v.UnitStatus = "Available"; v.ReservedOrderCode = null; }
     }
 
     private async Task UpdateMasterVinStatusAsync(string? vin, string status, string? orderCode)
@@ -160,7 +169,11 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             {
                 if (string.IsNullOrWhiteSpace(line.Model) || line.Quantity <= 0)
                     throw new InvalidOperationException("Dòng sản phẩm trên đơn hàng phải có Tên và Số lượng > 0.");
+                if (line.UnitPrice < 0 || line.DiscountAmount < 0 || line.DiscountAmount > line.UnitPrice * line.Quantity)
+                    throw new InvalidOperationException($"Đơn giá hoặc giảm giá của dòng {line.Model} không hợp lệ.");
                 var lineVin = line.Vin?.Trim().ToUpperInvariant();
+                if (!string.IsNullOrWhiteSpace(lineVin) && (line.Quantity > 1 || items.Any(i => i.Vin == lineVin)))
+                    throw new InvalidOperationException($"Số khung VIN '{lineVin}' chỉ gắn được với một xe.");
                 await EnsureVinAvailableAsync(lineVin);
                 var gross = line.UnitPrice * line.Quantity;
                 var lineDisc = Math.Max(0m, line.DiscountAmount);
@@ -183,6 +196,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             }
         }
 
+        if (listTotal <= 0) throw new InvalidOperationException("Tổng giá niêm yết phải > 0.");
         var normVin = dto.Vin?.Trim().ToUpperInvariant() ?? items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Vin))?.Vin;
         await EnsureVinAvailableAsync(normVin);
 
@@ -193,12 +207,15 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             var pCode = dto.PromoCode.Trim().ToUpperInvariant();
             var promo = await db.MasterPromotions.FirstOrDefaultAsync(p => p.OrgId == Org && p.PromoCode == pCode && p.IsActive);
             if (promo is null) throw new InvalidOperationException($"Mã khuyến mãi '{pCode}' không tồn tại hoặc đã ngừng áp dụng.");
+            if (promo.ValidFrom.Date > DateTime.Today || promo.ValidTo.Date < DateTime.Today)
+                throw new InvalidOperationException($"Chương trình '{pCode}' chỉ áp dụng từ {promo.ValidFrom:dd/MM/yyyy} đến {promo.ValidTo:dd/MM/yyyy}.");
             if (promo.UsedRedemptions >= promo.MaxRedemptions || promo.UsedBudget >= promo.TotalBudget)
                 throw new InvalidOperationException($"Chương trình '{pCode}' đã hết ngân sách hoặc lượt áp dụng.");
             promoDisc = promo.DiscountType == "Percentage"
                 ? Math.Round(listTotal * (promo.DiscountValue / 100m), 0)
                 : promo.DiscountValue;
             if (promo.MaxCapAmount > 0 && promoDisc > promo.MaxCapAmount) promoDisc = promo.MaxCapAmount;
+            promoDisc = Math.Min(promoDisc, listTotal - discTotal);
             promo.UsedRedemptions += 1;
             promo.UsedBudget += promoDisc;
             appliedPromo = pCode;
@@ -334,8 +351,10 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (string.IsNullOrWhiteSpace(vin)) throw new InvalidOperationException("Số khung VIN không được để trống.");
         var o = await Get(code);
         if (o is null) return null;
-        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.Cancelled)
+        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.ReturnRequested or SalesStatus.Returned)
             throw new InvalidOperationException($"Hợp đồng ở trạng thái {o.Status} không thể thay đổi VIN.");
+        if (await db.DeliveryOrders.AnyAsync(d => d.OrgId == Org && d.OrderId == o.Id && d.Status != DeliveryOrderStatus.Delivered && d.Status != DeliveryOrderStatus.Cancelled && d.Vin != vin.Trim().ToUpper()))
+            throw new InvalidOperationException("Đơn đang có lệnh giao xe cho số khung cũ. Hủy lệnh giao trước khi đổi xe.");
 
         var normVin = vin.Trim().ToUpperInvariant();
         await EnsureVinAvailableAsync(normVin, o.Code);
@@ -356,7 +375,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (amount <= 0) throw new InvalidOperationException("Amount phải > 0.");
         var o = await Get(code);
         if (o is null) return null;
-        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.Cancelled)
+        if (o.Status is SalesStatus.Closed or SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.ReturnRequested or SalesStatus.Returned)
             throw new InvalidOperationException("Hợp đồng đã đóng.");
         if (o.Paid + amount > o.NetPrice)
             throw new InvalidOperationException($"Vượt số phải trả (còn {o.NetPrice - o.Paid:N0}).");
@@ -375,7 +394,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             Notes = notes?.Trim()
         });
         o.Paid += amount;
-        o.Status = o.Paid >= o.NetPrice ? SalesStatus.Paid : SalesStatus.Deposited;
+        // Xe giao trước theo bảo lãnh ngân hàng: thu nốt tiền thì đơn vẫn là đã giao.
+        if (o.Status != SalesStatus.Delivered) o.Status = o.Paid >= o.NetPrice ? SalesStatus.Paid : SalesStatus.Deposited;
         if (o.SignedAt is null) o.SignedAt = DateTime.Now;
         AddAudit("SalesOrder", o.Code, payKind, prev, o.Status.ToString(), "accountant", $"Thu {amount:N0} đ ({refNo ?? "N/A"})");
         await db.SaveChangesAsync();
@@ -396,6 +416,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (o is null) return null;
         if (o.Status != SalesStatus.Delivered)
             throw new InvalidOperationException($"Hợp đồng {o.Code} phải ở trạng thái Đã bàn giao (Delivered) trước khi Đóng hồ sơ (Closed).");
+        if (o.Paid < o.NetPrice)
+            throw new InvalidOperationException($"Hợp đồng {o.Code} còn phải thu {o.NetPrice - o.Paid:N0} đ — chưa thể đóng hồ sơ.");
         var hasInvoice = await db.Invoices.AnyAsync(i => i.OrgId == Org && i.OrderId == o.Id && i.Status == InvoiceStatus.Issued);
         if (!hasInvoice)
             throw new InvalidOperationException($"Hợp đồng {o.Code} chưa phát hành Hóa đơn GTGT — không thể đóng hồ sơ.");
@@ -412,10 +434,19 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     {
         var o = await Get(code);
         if (o is null) return null;
-        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed)
+        if (o.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.ReturnRequested or SalesStatus.Returned)
             throw new InvalidOperationException("Đã giao / đóng hồ sơ — không thể hủy.");
         if (o.Status == SalesStatus.Cancelled)
             throw new InvalidOperationException("Hợp đồng đã bị hủy trước đó.");
+        if (await db.RefundVouchers.AnyAsync(r => r.OrgId == Org && r.OrderId == o.Id && (r.Status == "Pending" || r.Status == "Approved")))
+            throw new InvalidOperationException("Đơn đang có phiếu chi hoàn cọc chờ xử lý. Chi hoặc từ chối phiếu đó, không hủy trực tiếp để tránh hoàn tiền hai lần.");
+        await CancelCoreAsync(o, reason, forfeitFee);
+        await db.SaveChangesAsync();
+        return new { o.Code, status = o.Status.ToString(), o.ForfeitFee, o.RefundAmount, o.CancelReason };
+    }
+
+    private async Task CancelCoreAsync(SalesOrder o, string? reason, decimal forfeitFee)
+    {
 
         var prev = o.Status.ToString();
         var fee = Math.Max(0m, Math.Min(forfeitFee, o.Paid));
@@ -437,7 +468,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         }
 
         // Nhả VIN & hủy các DO đang mở
-        await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
+        await ReleaseVinsAsync(o);
         var openDos = await db.DeliveryOrders
             .Where(d => d.OrgId == Org && d.OrderId == o.Id &&
                 (d.Status == DeliveryOrderStatus.Pending || d.Status == DeliveryOrderStatus.Approved ||
@@ -456,8 +487,6 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         o.CancelledAt = DateTime.Now;
         o.Status = SalesStatus.Cancelled;
         AddAudit("SalesOrder", o.Code, "Cancel", prev, o.Status.ToString(), "manager", $"Hủy HĐ: {o.CancelReason}; Hoàn cọc: {refund:N0} đ");
-        await db.SaveChangesAsync();
-        return new { o.Code, status = o.Status.ToString(), o.ForfeitFee, o.RefundAmount, o.CancelReason };
     }
 
     public async Task<object?> RequestCancelAsync(string code, string reason, decimal forfeitFee = 0m)
@@ -519,7 +548,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             throw new InvalidOperationException($"Hợp đồng phải ở trạng thái ReturnRequested mới có thể chốt Hoàn kho.");
 
         var prev = o.Status.ToString();
-        await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
+        await ReleaseVinsAsync(o);
         if (o.Paid > 0 && o.RefundAmount > 0 && !await db.RefundVouchers.AnyAsync(r => r.OrgId == Org && r.OrderId == o.Id && r.Status != "Rejected"))
         {
             db.RefundVouchers.Add(new RefundVoucher
@@ -559,6 +588,12 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             throw new InvalidOperationException("Cần Mã Hợp đồng và Số tiền vay > 0.");
         var order = await Get(dto.OrderCode);
         if (order is null) throw new InvalidOperationException($"Không tìm thấy hợp đồng '{dto.OrderCode}'.");
+        if (order.Status is SalesStatus.Delivered or SalesStatus.Closed or SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.ReturnRequested or SalesStatus.Returned)
+            throw new InvalidOperationException($"Hợp đồng ở trạng thái {order.Status} không thể nộp hồ sơ vay.");
+        if (dto.LoanAmount > order.NetPrice - order.Paid)
+            throw new InvalidOperationException($"Số tiền vay vượt số còn phải trả ({order.NetPrice - order.Paid:N0} đ).");
+        if (await db.BankLoans.AnyAsync(b => b.OrgId == Org && b.OrderId == order.Id && b.Status != "Rejected" && b.Status != "Disbursed"))
+            throw new InvalidOperationException($"Hợp đồng {order.Code} đang có một hồ sơ vay chưa xong.");
         var bank = await db.MasterBankPartners.FirstOrDefaultAsync(b => b.OrgId == Org && b.BankCode == dto.BankCode.Trim().ToUpperInvariant());
         var loanNo = CodeGen.Next("LN");
         var ltv = order.NetPrice > 0 ? Math.Round(dto.LoanAmount * 100m / order.NetPrice, 1) : 75m;
@@ -589,6 +624,10 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var order = await db.Orders.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == loan.OrderId);
         var prev = loan.Status;
         var next = dto.Status.Trim();
+        if (loan.Status is "Disbursed" or "Rejected")
+            throw new InvalidOperationException($"Hồ sơ vay {loan.LoanNo} đã {(loan.Status == "Disbursed" ? "giải ngân" : "bị từ chối")}, không đổi trạng thái được nữa.");
+        if (next is "GuaranteeIssued" or "Disbursed" && order?.Status is SalesStatus.Cancelled or SalesStatus.CancelRequested or SalesStatus.ReturnRequested or SalesStatus.Returned)
+            throw new InvalidOperationException($"Hợp đồng {loan.OrderCode} đã hủy hoặc hoàn trả, không thể bảo lãnh hay giải ngân.");
 
         if (next == "GuaranteeIssued")
         {
@@ -616,7 +655,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
                         Notes = $"Giải ngân từ {loan.BankName} ({loan.GuaranteeNo})"
                     });
                     order.Paid += payAmt;
-                    order.Status = order.Paid >= order.NetPrice ? SalesStatus.Paid : SalesStatus.Deposited;
+                    if (order.Status is not (SalesStatus.Delivered or SalesStatus.Closed)) order.Status = order.Paid >= order.NetPrice ? SalesStatus.Paid : SalesStatus.Deposited;
                 }
             }
         }
@@ -625,11 +664,17 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             if (string.IsNullOrWhiteSpace(dto.RejectReason)) throw new InvalidOperationException("Cần nhập lý do ngân hàng từ chối.");
             loan.Status = "Rejected";
             loan.RejectReason = dto.RejectReason.Trim();
+            if (order != null)
+            {
+                if (order.Status is not (SalesStatus.Delivered or SalesStatus.Closed)) order.HasBankGuarantee = false;
+                if (order.Status == SalesStatus.BankPending) order.Status = order.Paid > 0 ? SalesStatus.Deposited : SalesStatus.Signed;
+            }
         }
-        else
+        else if (next is "Submitted" or "Appraised")
         {
             loan.Status = next;
         }
+        else throw new InvalidOperationException($"Trạng thái hồ sơ vay '{next}' không hợp lệ.");
         if (!string.IsNullOrWhiteSpace(dto.Note)) loan.Note = dto.Note.Trim();
         AddAudit("BankLoan", loan.LoanNo, "Transition", prev, loan.Status, "accountant", $"Cập nhật hồ sơ vay {loan.OrderCode} -> {loan.Status}");
         await db.SaveChangesAsync();
@@ -659,6 +704,9 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (rv is null) return null;
         var prev = rv.Status;
         var act = dto.Action.Trim();
+        if (act is not ("Approve" or "Pay" or "Reject")) throw new InvalidOperationException($"Thao tác '{act}' không hợp lệ.");
+        if (rv.Status is not ("Pending" or "Approved") || (act == "Approve" && rv.Status == "Approved"))
+            throw new InvalidOperationException($"Phiếu chi {rv.VoucherNo} đang ở trạng thái {rv.Status}, không thực hiện lại được.");
         if (act == "Approve")
         {
             rv.Status = "Approved";
@@ -675,12 +723,17 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             if (!string.IsNullOrWhiteSpace(dto.BankAccountNo)) rv.BankAccountNo = dto.BankAccountNo.Trim();
 
             var order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.Id == rv.OrderId);
-            if (order != null && order.Status != SalesStatus.Cancelled)
-                await CancelAsync(order.Code, rv.Reason, rv.ForfeitFee);
+            if (order is { Status: SalesStatus.Returned })
+                db.Payments.Add(new Payment { OrgId = Org, OrderId = order.Id, Kind = "Refund", MethodCode = rv.MethodCode, Amount = rv.RefundAmount, RefNo = rv.VoucherNo, VerificationStatus = "Verified", Notes = $"Hoàn tiền trả xe theo phiếu {rv.VoucherNo}" });
+            else if (order is { Status: SalesStatus.CancelRequested })
+                await CancelCoreAsync(order, rv.Reason, rv.ForfeitFee);
         }
         else if (act == "Reject")
         {
             rv.Status = "Rejected";
+            var order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.Id == rv.OrderId);
+            if (order is { Status: SalesStatus.CancelRequested })
+                order.Status = order.Paid >= order.NetPrice ? SalesStatus.Paid : order.Paid > 0 ? SalesStatus.Deposited : SalesStatus.Signed;
         }
         AddAudit("RefundVoucher", rv.VoucherNo, act, prev, rv.Status, actor ?? "accountant", $"Phiếu chi hoàn {rv.RefundAmount:N0} đ cho HĐ {rv.OrderCode}");
         await db.SaveChangesAsync();
@@ -735,7 +788,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var reservedOrders = await db.Orders.Where(o => o.OrgId == Org && o.Vin != null && o.Paid <= 0 && o.Status == SalesStatus.Draft && o.CreatedAt < staleThreshold).ToListAsync();
         foreach (var o in reservedOrders)
         {
-            await UpdateMasterVinStatusAsync(o.Vin, "Available", null);
+            await ReleaseVinsAsync(o);
             o.Vin = null;
             releasedVins++;
             var alertCode = $"SLA-VIN-{o.Code}";
@@ -787,7 +840,15 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
     public async Task<object> StatsAsync()
     {
         var q = db.Orders.AsNoTracking().Where(x => x.OrgId == Org);
-        var confirmed = q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Draft);
+        var confirmed = q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Draft && x.Status != SalesStatus.Returned);
+        var first = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var since = first.AddMonths(-11);
+        var sold = await q.Where(x => (x.Status == SalesStatus.Delivered || x.Status == SalesStatus.Closed) && x.DeliveredAt >= since).Select(x => new { x.DeliveredAt, x.NetPrice }).ToListAsync();
+        var months = Enumerable.Range(0, 12).Select(i => since.AddMonths(i)).Select(m =>
+        {
+            var rows = sold.Where(x => x.DeliveredAt!.Value.Year == m.Year && x.DeliveredAt.Value.Month == m.Month).ToList();
+            return new { month = $"{m:yyyy-MM}", count = rows.Count, revenue = rows.Sum(x => x.NetPrice) };
+        }).ToList();
         var byModel = await confirmed.GroupBy(x => x.Model)
             .Select(g => new { model = g.Key, count = g.Count(), revenue = g.Sum(x => (double)x.NetPrice) })
             .OrderByDescending(x => x.revenue)
@@ -803,7 +864,10 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             delivered = await q.CountAsync(x => x.Status == SalesStatus.Delivered || x.Status == SalesStatus.Closed),
             closed = await q.CountAsync(x => x.Status == SalesStatus.Closed),
             revenueDelivered = (await q.Where(x => x.Status == SalesStatus.Delivered || x.Status == SalesStatus.Closed).Select(x => x.NetPrice).ToListAsync()).Sum(),
-            totalReceivable = (await q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.Delivered && x.Status != SalesStatus.Closed).Select(x => x.NetPrice - x.Paid).ToListAsync()).Sum(),
+            revenueMonth = months[^1].revenue,
+            deliveredMonth = months[^1].count,
+            months,
+            totalReceivable = (await q.Where(x => x.Status != SalesStatus.Cancelled && x.Status != SalesStatus.CancelRequested && x.Status != SalesStatus.ReturnRequested && x.Status != SalesStatus.Returned && x.Status != SalesStatus.Closed).Select(x => x.NetPrice - x.Paid).ToListAsync()).Sum(),
             leads = await db.Leads.CountAsync(x => x.OrgId == Org),
             leadsActive = await db.Leads.CountAsync(x => x.OrgId == Org && (x.Status == LeadStatus.New || x.Status == LeadStatus.Contacted || x.Status == LeadStatus.Qualified)),
             quotations = await db.Quotations.CountAsync(x => x.OrgId == Org),
@@ -925,6 +989,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (listPrice <= 0) throw new InvalidOperationException("Giá niêm yết phải > 0.");
 
         var disc = Math.Max(0, discount);
+        if (disc >= listPrice) throw new InvalidOperationException("Giảm giá phải nhỏ hơn giá niêm yết.");
         var pct = Math.Round(disc / listPrice * 100m, 2);
         var reqApp = pct > 10m;
         var quoteNo = CodeGen.Next("BG");
@@ -1183,7 +1248,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             Channel = string.IsNullOrWhiteSpace(dto?.Channel) ? "Showroom" : dto.Channel.Trim(),
             SalesConsultant = q.SalesConsultant, ContractNo = contractNo, QuotationNo = q.QuoteNo,
             ListPrice = q.ListPrice, Discount = q.Discount + q.PromoAmount, NetPrice = q.TotalPrice,
-            Status = SalesStatus.Draft
+            Status = SalesStatus.Draft,
+            Items = [new SalesOrderItem { SkuType = "Vehicle", Model = q.Model, SpecCode = q.SpecCode, ColorCode = q.ColorCode, Vin = normVin, Quantity = 1, UnitPrice = q.ListPrice, DiscountAmount = q.Discount + q.PromoAmount, VatRate = 10m, LineTotal = q.TotalPrice }]
         };
         db.Orders.Add(order);
         await UpdateMasterVinStatusAsync(normVin, "Reserved", orderCode);
@@ -1230,6 +1296,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         if (string.IsNullOrWhiteSpace(dto.CustomerName) || string.IsNullOrWhiteSpace(dto.Model) || dto.ListPrice <= 0)
             throw new InvalidOperationException("Cần khách hàng, dòng xe và giá niêm yết > 0.");
         var total = Math.Max(0, dto.ListPrice - Math.Max(0, dto.Discount));
+        if (total <= 0) throw new InvalidOperationException("Giảm giá phải nhỏ hơn giá niêm yết.");
         var no = CodeGen.Next("HDMB");
         var sc = new SalesContract
         {
@@ -1281,7 +1348,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             Channel = string.IsNullOrWhiteSpace(dto?.Channel) ? "Showroom" : dto.Channel.Trim(),
             SalesConsultant = sc.SalesConsultant, ContractNo = sc.ContractNo, QuotationNo = sc.QuoteNo,
             ListPrice = sc.ListPrice, Discount = sc.Discount, NetPrice = sc.TotalValue,
-            Status = SalesStatus.Signed, SignedAt = sc.SignedAt ?? DateTime.Now
+            Status = SalesStatus.Signed, SignedAt = sc.SignedAt ?? DateTime.Now,
+            Items = [new SalesOrderItem { SkuType = "Vehicle", Model = sc.Model, SpecCode = sc.SpecCode, ColorCode = sc.ColorCode, Vin = normVin, Quantity = 1, UnitPrice = sc.ListPrice, DiscountAmount = sc.Discount, VatRate = 10m, LineTotal = sc.TotalValue }]
         };
         db.Orders.Add(order);
         await UpdateMasterVinStatusAsync(normVin, "Reserved", orderCode);
@@ -1340,6 +1408,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             int idx = 1;
             foreach (var it in dto.Items)
             {
+                if (string.IsNullOrWhiteSpace(it.ItemName) || it.Quantity <= 0 || it.UnitPrice < 0)
+                    throw new InvalidOperationException("Dòng hóa đơn cần tên hàng, số lượng > 0 và đơn giá không âm.");
                 var lineGross = it.Quantity * it.UnitPrice;
                 var rate = it.VatRate < 0 ? 0m : it.VatRate;
                 var lineSub = Math.Round(lineGross / (1m + rate / 100m), 0);
@@ -1365,6 +1435,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
             });
         }
 
+        if (totalAmt != o.NetPrice)
+            throw new InvalidOperationException($"Tổng hóa đơn {totalAmt:N0} đ phải bằng giá trị hợp đồng {o.NetPrice:N0} đ.");
         var invNo = CodeGen.Next("HD");
         var inv = new SalesInvoice
         {
@@ -1396,6 +1468,8 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var orig = await db.Invoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.InvoiceNo == code);
         if (orig is null) return null;
 
+        if (orig.Status != InvoiceStatus.Issued)
+            throw new InvalidOperationException($"Hóa đơn {orig.InvoiceNo} đã được xử lý ({orig.Status}), không điều chỉnh lại được.");
         var act = dto.ActionType.Trim();
         var minuteNo = string.IsNullOrWhiteSpace(dto.MinuteNo) ? CodeGen.Next("BB70") : dto.MinuteNo.Trim().ToUpperInvariant();
 
@@ -1512,7 +1586,7 @@ public sealed class SalesService(AppDbContext db, ITenantContext tenant) : ISale
         var code = invoiceNo.Trim().ToUpperInvariant();
         var inv = await db.Invoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.InvoiceNo == code);
         if (inv is null) return null;
-        if (inv.Status == InvoiceStatus.Cancelled) throw new InvalidOperationException("Hóa đơn đã hủy trước đó.");
+        if (inv.Status != InvoiceStatus.Issued) throw new InvalidOperationException($"Hóa đơn {inv.InvoiceNo} đã được xử lý ({inv.Status}), không hủy được nữa.");
         var prev = inv.Status.ToString();
         inv.Status = InvoiceStatus.Cancelled;
         inv.CancelReason = reason.Trim();

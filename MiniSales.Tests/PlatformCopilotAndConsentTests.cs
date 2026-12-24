@@ -95,7 +95,7 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
     [Fact]
     public async Task ConsentEndpoints_EnforceTier1_AndPersistExportRevoke()
     {
-        using var client = _factory.CreateClient();
+        using var client = _factory.CreateRoleClient("TVBH");
 
         var policyResp = await client.GetAsync("/api/v1/consent/policy");
         Assert.Equal(HttpStatusCode.OK, policyResp.StatusCode);
@@ -104,8 +104,8 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
 
         var badResp = await client.PostAsJsonAsync("/api/v1/consent/accept", new
         {
-            userId = "ms-u1",
-            email = "tvbh@minisales.vn",
+            userId = "user-TVBH",
+            email = "operator@minisales.local",
             fullName = "Nguyễn TVBH",
             consentProfileAndLogin = false,
             consentPreferencesAndAiHistory = true
@@ -114,8 +114,8 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
 
         var okResp = await client.PostAsJsonAsync("/api/v1/consent/accept", new
         {
-            userId = "ms-u1",
-            email = "tvbh@minisales.vn",
+            userId = "user-TVBH",
+            email = "operator@minisales.local",
             fullName = "Nguyễn TVBH",
             role = "TVBH",
             systemCode = "MiniSales",
@@ -124,9 +124,9 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
         });
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
 
-        var exportResp = await client.GetAsync("/api/v1/consent/export?userId=ms-u1");
+        var exportResp = await client.GetAsync("/api/v1/consent/export?userId=user-TVBH");
         Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
-        Assert.Contains("tvbh@minisales.vn", await exportResp.Content.ReadAsStringAsync());
+        Assert.Contains("operator@minisales.local", await exportResp.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -199,5 +199,33 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<SalesPlatform
         {
             Assert.Equal(ordersBefore + 1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Orders.CountAsync());
         }
+    }
+
+    [Fact]
+    public async Task Copilot_KhachChuaDangNhap_KhongDocKhongGhiDuocGi()
+    {
+        using var guest = _factory.CreateRoleClient();
+        using var staff = _factory.CreateRoleClient("TVBH");
+        var meta = await guest.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
+        Assert.False(meta.GetProperty("authenticated").GetBoolean());
+        Assert.Empty(meta.GetProperty("allowedTools").EnumerateArray());
+        foreach (var message in new[] { "Kiểm tra tồn kho xe Tucson", "Xem báo cáo KPI doanh số", "Lập đơn bán hàng cho chị Lan 0912345678 xe Tucson" })
+        {
+            var resp = await guest.PostAsJsonAsync("/api/v1/copilot/chat", new { message, role = "Admin" });
+            Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+            var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+            foreach (var field in new[] { "toolExecuted", "table", "pendingAction", "entityCode" })
+                Assert.True(!body.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null, $"{message}: {field}");
+        }
+        foreach (var path in new[] { "apis", "history", "audit" })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync($"/api/v1/copilot/{path}")).StatusCode);
+
+        // Khách không xác nhận hay hủy hộ được thẻ của người đúng vai; người đó vẫn dùng bình thường.
+        var draft = await staff.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Lập đơn bán hàng cho chị Lan 0912345678 xe Tucson" });
+        Assert.Equal(HttpStatusCode.OK, draft.StatusCode);
+        var id = (await draft.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingAction").GetProperty("actionId").GetString();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsync($"/api/v1/copilot/confirm/{id}", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsync($"/api/v1/copilot/cancel/{id}", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostAsync($"/api/v1/copilot/cancel/{id}", null)).StatusCode);
     }
 }

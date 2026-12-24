@@ -308,8 +308,8 @@ public sealed class DeliveryOrderService(AppDbContext db, ITenantContext tenant)
 
         if (!string.IsNullOrWhiteSpace(order.Vin))
         {
-            var mv = await db.MasterVinUnits.FirstOrDefaultAsync(v => v.OrgId == Org && v.Vin == order.Vin);
-            if (mv != null) mv.UnitStatus = "Sold";
+            var units = await db.MasterVinUnits.Where(v => v.OrgId == Org && (v.Vin == order.Vin || v.ReservedOrderCode == order.Code)).ToListAsync();
+            foreach (var mv in units) mv.UnitStatus = "Sold";
         }
 
         AddAudit(item.DeliveryOrderNo, "Complete", prev, item.Status.ToString(), $"Bàn giao thành công cho HĐ {order.Code} (ODO {item.OdoKm} km)");
