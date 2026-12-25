@@ -187,6 +187,7 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+app.Use(MiniSales.Services.SessionTenant.InvokeAsync);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
